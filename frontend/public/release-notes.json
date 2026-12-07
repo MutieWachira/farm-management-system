@@ -1,0 +1,42 @@
+{
+  "version": "1.1.0",
+  "released_at": "2026-12-06",
+  "sections": [
+    {
+      "category": "Added",
+      "notes": [
+        "Added a public home landing page for visitors.",
+        "Increased access token lifetime to 24 hours.",
+        "Added ledger expense entries for farm activities with costs, including a migration to link existing activity costs.",
+        "Added activity references and synchronized them with their linked expenses.",
+        "Added inventory category and category-specific unit dropdowns.",
+        "Added total amount and expense-ledger synchronization for received inventory stock.",
+        "Added owner-editable farm settings and corrected farm settings/member navigation.",
+        "Added expiring, single-use farm invitations with email-bound acceptance.",
+        "Added a per-account first-run tour and a global What's New panel.",
+        "Added release-versioned What's New content generated from this changelog.",
+        "Redesigned the farm members and settings pages to match the farm workspace."
+      ]
+    },
+    {
+      "category": "Fixed",
+      "notes": [
+        "Routed browser API requests through the Next.js backend proxy to avoid mixed-content and direct-browser CORS failures.",
+        "Added a centralized API base URL and updated crop, field, farm member, layout, and password-reset requests to use the same-origin proxy.",
+        "Made optional crop fields nullable in the database model and added an Alembic migration for planting_date, expected_harvest_date, actual_harvest_date, area_hectares, and expected_yield.",
+        "Fixed crop creation when no actual harvest date or other optional crop details are provided.",
+        "Added a focused crop regression test for creating a crop with no optional fields.",
+        "Fixed field acreage validation at the exact remaining farm capacity.",
+        "Prevented crop planting on fallow fields and rejected past planting or harvest dates.",
+        "Redirected users to login when authenticated API requests return 401.",
+        "Kept activity-linked expenses synchronized with activity cost, date, and category; those entries must be changed through their activity."
+      ]
+    },
+    {
+      "category": "Changed",
+      "notes": [
+        "Updated API proxy documentation with API_PROXY_TARGET and the NEXT_PUBLIC_API_URL fallback."
+      ]
+    }
+  ]
+}

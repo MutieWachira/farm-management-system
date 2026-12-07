@@ -38,6 +38,8 @@ export interface FinancialTransaction {
   transaction_date: string;
   description: string | null;
   reference: string | null;
+  source_activity_id: string | null;
+  source_inventory_transaction_id: string | null;
   created_at: string;
   updated_at: string;
 }

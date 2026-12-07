@@ -1,7 +1,8 @@
-from datetime import date
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
-
 
 # ---------------------------------------------------------------------------
 # Helper functions
@@ -68,6 +69,7 @@ def create_user_and_login(
 ) -> tuple[dict, str]:
     """Register a user and immediately log them in."""
 
+    email = f"{email.rsplit('@', 1)[0]}_{uuid4().hex}@example.com"
     user = register_user(
         client=client,
         email=email,
@@ -109,6 +111,7 @@ def create_field(
     access_token: str,
     farm_id: str,
     name: str = "North Field",
+    status: str = "ACTIVE",
 ) -> dict:
     """Create a field inside a farm."""
 
@@ -119,7 +122,7 @@ def create_field(
             "name": name,
             "area_hectares": 5.0,
             "soil_type": "Loamy",
-            "status": "ACTIVE",
+            "status": status,
             "description": "Test field",
         },
     )
@@ -137,14 +140,17 @@ def create_crop(
 ) -> dict:
     """Create a crop inside a field."""
 
+    planting_date = datetime.now(timezone.utc).date()
     response = client.post(
         f"/api/v1/fields/{field_id}/crops",
         headers=auth_headers(access_token),
         json={
             "name": name,
             "variety": "H614",
-            "planting_date": "2026-09-15",
-            "expected_harvest_date": "2027-01-15",
+            "planting_date": planting_date.isoformat(),
+            "expected_harvest_date": (
+                planting_date + timedelta(days=120)
+            ).isoformat(),
             "status": "PLANTED",
             "area_hectares": 5.0,
             "expected_yield": 4.5,
@@ -213,8 +219,12 @@ def test_owner_can_create_crop(client: TestClient):
         json={
             "name": "Maize",
             "variety": "H614",
-            "planting_date": "2026-09-15",
-            "expected_harvest_date": "2027-01-15",
+            "planting_date": (
+                datetime.now(timezone.utc).date().isoformat()
+            ),
+            "expected_harvest_date": (
+                datetime.now(timezone.utc).date() + timedelta(days=120)
+            ).isoformat(),
             "status": "PLANTED",
             "area_hectares": 5.0,
             "expected_yield": 4.5,
@@ -233,6 +243,170 @@ def test_owner_can_create_crop(client: TestClient):
     assert data["actual_harvest_date"] is None
     assert data["area_hectares"] == 5.0
     assert data["expected_yield"] == 4.5
+
+
+def test_owner_can_create_crop_without_optional_fields(
+    client: TestClient,
+):
+    _, owner_token = create_user_and_login(
+        client,
+        "owner-crop-without-optionals@example.com",
+    )
+    farm = create_farm(
+        client,
+        owner_token,
+        "Optional Crop Fields Farm",
+    )
+    field = create_field(
+        client,
+        owner_token,
+        farm["id"],
+    )
+
+    response = client.post(
+        f"/api/v1/fields/{field['id']}/crops",
+        headers=auth_headers(owner_token),
+        json={"name": "Sorghum"},
+    )
+
+    assert response.status_code == 201, response.text
+
+    crop = response.json()
+    assert crop["planting_date"] is None
+    assert crop["expected_harvest_date"] is None
+    assert crop["actual_harvest_date"] is None
+    assert crop["area_hectares"] is None
+    assert crop["expected_yield"] is None
+
+
+def test_owner_cannot_create_crop_on_fallow_field(
+    client: TestClient,
+):
+    _, owner_token = create_user_and_login(
+        client,
+        "owner-fallow-crop@example.com",
+    )
+    farm = create_farm(
+        client,
+        owner_token,
+        "Fallow Crop Farm",
+    )
+    field = create_field(
+        client,
+        owner_token,
+        farm["id"],
+        status="FALLOW",
+    )
+
+    response = client.post(
+        f"/api/v1/fields/{field['id']}/crops",
+        headers=auth_headers(owner_token),
+        json={"name": "Sorghum"},
+    )
+
+    assert response.status_code == 422
+    assert "fallow" in response.text.lower()
+
+
+def test_owner_cannot_start_planting_on_fallow_field(
+    client: TestClient,
+):
+    _, owner_token = create_user_and_login(
+        client,
+        "owner-fallow-update@example.com",
+    )
+    farm = create_farm(
+        client,
+        owner_token,
+        "Fallow Update Farm",
+    )
+    field = create_field(client, owner_token, farm["id"])
+    crop_response = client.post(
+        f"/api/v1/fields/{field['id']}/crops",
+        headers=auth_headers(owner_token),
+        json={"name": "Sorghum"},
+    )
+    assert crop_response.status_code == 201, crop_response.text
+    crop = crop_response.json()
+
+    field_response = client.patch(
+        f"/api/v1/farms/{farm['id']}/fields/{field['id']}",
+        headers=auth_headers(owner_token),
+        json={"status": "FALLOW"},
+    )
+    assert field_response.status_code == 200, field_response.text
+
+    response = client.patch(
+        f"/api/v1/fields/{field['id']}/crops/{crop['id']}",
+        headers=auth_headers(owner_token),
+        json={"status": "PLANTED"},
+    )
+
+    assert response.status_code == 422
+    assert "fallow" in response.text.lower()
+
+
+@pytest.mark.parametrize(
+    "date_field",
+    (
+        "planting_date",
+        "expected_harvest_date",
+        "actual_harvest_date",
+    ),
+)
+def test_crop_rejects_past_dates_on_create(
+    client: TestClient,
+    date_field: str,
+):
+    _, owner_token = create_user_and_login(
+        client,
+        f"owner-past-create-{date_field}@example.com",
+    )
+    farm = create_farm(client, owner_token, "Past Crop Date Farm")
+    field = create_field(client, owner_token, farm["id"])
+    past_date = (
+        datetime.now(timezone.utc).date() - timedelta(days=1)
+    ).isoformat()
+
+    response = client.post(
+        f"/api/v1/fields/{field['id']}/crops",
+        headers=auth_headers(owner_token),
+        json={"name": "Sorghum", date_field: past_date},
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "date_field",
+    (
+        "planting_date",
+        "expected_harvest_date",
+        "actual_harvest_date",
+    ),
+)
+def test_crop_rejects_past_dates_on_update(
+    client: TestClient,
+    date_field: str,
+):
+    _, owner_token = create_user_and_login(
+        client,
+        f"owner-past-update-{date_field}@example.com",
+    )
+    farm = create_farm(client, owner_token, "Past Crop Update Farm")
+    field = create_field(client, owner_token, farm["id"])
+    crop = create_crop(client, owner_token, field["id"])
+    past_date = (
+        datetime.now(timezone.utc).date() - timedelta(days=1)
+    ).isoformat()
+
+    response = client.patch(
+        f"/api/v1/fields/{field['id']}/crops/{crop['id']}",
+        headers=auth_headers(owner_token),
+        json={date_field: past_date},
+    )
+
+    assert response.status_code == 422
 
 
 def test_manager_can_create_crop(client: TestClient):
@@ -1303,8 +1477,12 @@ def test_crop_rejects_invalid_harvest_date(
         headers=auth_headers(token),
         json={
             "name": "Maize",
-            "planting_date": "2027-01-15",
-            "expected_harvest_date": "2026-01-15",
+            "planting_date": (
+                datetime.now(timezone.utc).date() + timedelta(days=30)
+            ).isoformat(),
+            "expected_harvest_date": (
+                datetime.now(timezone.utc).date() + timedelta(days=1)
+            ).isoformat(),
             "area_hectares": 5,
         },
     )

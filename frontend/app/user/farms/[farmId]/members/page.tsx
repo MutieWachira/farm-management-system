@@ -1,1046 +1,591 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
-/* =========================================================
-   TYPES
-========================================================= */
+import { getCurrentUser } from "@/src/lib/auth-api";
+import { getAccessToken } from "@/src/lib/auth_storage";
+import {
+  createFarmInvitation,
+  getFarmInvitations,
+  getFarmMembers,
+  removeFarmMember,
+  revokeFarmInvitation,
+  updateFarmMember,
+} from "@/src/lib/farm-member-api";
+import type { User } from "@/src/types/auth";
+import type {
+  FarmInvitation,
+  FarmMember,
+  FarmRole,
+} from "@/src/types/farm-member";
 
-type MemberRole = "OWNER" | "MANAGER" | "MEMBER";
+const ASSIGNABLE_ROLES: Exclude<FarmRole, "owner">[] = [
+  "admin",
+  "manager",
+  "worker",
+  "viewer",
+];
 
-type FarmMember = {
-  id: number;
-  farm_id: number;
-  user_id: number;
-  role: MemberRole;
+function isFarmManager(role: FarmRole | undefined): boolean {
+  return role === "owner" || role === "admin" || role === "manager";
+}
 
-  /*
-   * The backend membership response may eventually include
-   * user information such as email/name.
-   *
-   * For now, we safely support the current API response,
-   * which contains user_id.
-   */
-  user?: {
-    id?: number;
-    email?: string;
-    name?: string;
-  };
-};
-
-type CurrentUser = {
-  id: number;
-  email?: string;
-  first_name?: string;
-  last_name?: string;
-  role?: string;
-};
-
-type ApiError = {
-  detail?: string;
-};
-
-/* =========================================================
-   CONFIGURATION
-========================================================= */
-
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
-
-const ACCESS_TOKEN_KEY = "access_token";
-
-/* =========================================================
-   PAGE
-========================================================= */
+function formatRole(role: FarmRole): string {
+  return role.charAt(0).toUpperCase() + role.slice(1);
+}
 
 export default function FarmMembersPage() {
-  const params = useParams();
+  const { farmId } = useParams<{ farmId: string }>();
   const router = useRouter();
-
-  const farmId = String(params.farmId);
-
-  /* -------------------------------------------------------
-     STATE
-  ------------------------------------------------------- */
-
+  const [user, setUser] = useState<User | null>(null);
   const [members, setMembers] = useState<FarmMember[]>([]);
-
-  const [currentUser, setCurrentUser] =
-    useState<CurrentUser | null>(null);
-
+  const [invitations, setInvitations] = useState<FarmInvitation[]>([]);
   const [loading, setLoading] = useState(true);
-
-  const [submitting, setSubmitting] =
-    useState(false);
-
-  const [removingUserId, setRemovingUserId] =
-    useState<number | null>(null);
-
-  const [editingUserId, setEditingUserId] =
-    useState<number | null>(null);
-
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [email, setEmail] = useState("");
+  const [inviteRole, setInviteRole] =
+    useState<Exclude<FarmRole, "owner">>("viewer");
+  const [inviteLink, setInviteLink] = useState("");
+  const [inviteLinkId, setInviteLinkId] = useState<string | null>(null);
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
   const [editingRole, setEditingRole] =
-    useState<MemberRole>("MEMBER");
+    useState<Exclude<FarmRole, "owner">>("worker");
 
-  const [emailOrUserId, setEmailOrUserId] =
-    useState("");
-
-  const [newRole, setNewRole] =
-    useState<MemberRole>("MEMBER");
-
-  const [error, setError] =
-    useState<string | null>(null);
-
-  const [success, setSuccess] =
-    useState<string | null>(null);
-
-  /* =======================================================
-     AUTHENTICATION
-  ======================================================= */
-
-  function getAccessToken(): string | null {
-    if (typeof window === "undefined") {
-      return null;
-    }
-
-    return sessionStorage.getItem(
-      ACCESS_TOKEN_KEY,
-    );
-  }
-
-  /* =======================================================
-     API HELPER
-  ======================================================= */
-
-  async function apiRequest(
-    endpoint: string,
-    options: RequestInit = {},
-  ): Promise<Response> {
-    const token = getAccessToken();
-
-    if (!token) {
-      throw new Error(
-        "Your session has expired. Please log in again.",
-      );
-    }
-
-    const headers = new Headers(
-      options.headers,
-    );
-
-    headers.set(
-      "Authorization",
-      `Bearer ${token}`,
-    );
-
-    if (
-      options.body &&
-      !headers.has("Content-Type")
-    ) {
-      headers.set(
-        "Content-Type",
-        "application/json",
-      );
-    }
-
-    return fetch(
-      `${API_URL}${endpoint}`,
-      {
-        ...options,
-        headers,
-        cache: "no-store",
-      },
-    );
-  }
-
-  /* =======================================================
-     LOAD CURRENT USER
-  ======================================================= */
-
-  async function loadCurrentUser(): Promise<CurrentUser | null> {
-    /*
-     * Your existing AgriCore backend exposes the authenticated
-     * user through the auth/current-user endpoint.
-     *
-     * If your existing auth endpoint has a different path,
-     * change only this endpoint.
-     */
-
-    const response = await apiRequest(
-      "/api/v1/auth/me",
-    );
-
-    if (!response.ok) {
-      if (
-        response.status === 401 ||
-        response.status === 403
-      ) {
-        return null;
-      }
-
-      throw new Error(
-        "Unable to load the current user.",
-      );
-    }
-
-    return response.json();
-  }
-
-  /* =======================================================
-     LOAD MEMBERS
-  ======================================================= */
-
-  async function loadMembers() {
-    const response = await apiRequest(
-      `/api/v1/farms/${farmId}/members`,
-    );
-
-    if (!response.ok) {
-      let message =
-        "Unable to load farm members.";
-
-      try {
-        const data: ApiError =
-          await response.json();
-
-        if (data.detail) {
-          message = data.detail;
-        }
-      } catch {
-        // Ignore JSON parsing errors.
-      }
-
-      throw new Error(message);
-    }
-
-    const data = await response.json();
-
-    setMembers(
-      Array.isArray(data) ? data : [],
-    );
-  }
-
-  /* =======================================================
-     INITIAL LOAD
-  ======================================================= */
+  const currentMembership = members.find(
+    (member) => member.user_id === user?.id,
+  );
+  const canManage = isFarmManager(currentMembership?.role);
+  const isOwner = currentMembership?.role === "owner";
 
   useEffect(() => {
-    let mounted = true;
+    let active = true;
 
-    async function loadPage() {
+    async function load() {
+      setLoading(true);
+      setError("");
+
+      const token = getAccessToken();
+      if (!token) {
+        const next = `/user/farms/${farmId}/members`;
+        router.replace(`/login?next=${encodeURIComponent(next)}`);
+        return;
+      }
+
       try {
-        setLoading(true);
-        setError(null);
+        const [currentUser, farmMembers] = await Promise.all([
+          getCurrentUser(token),
+          getFarmMembers(farmId),
+        ]);
+        if (!active) return;
 
-        const user =
-          await loadCurrentUser();
-
-        if (!mounted) {
-          return;
+        setUser(currentUser);
+        setMembers(farmMembers);
+        const myRole = farmMembers.find(
+          (member) => member.user_id === currentUser.id,
+        )?.role;
+        if (isFarmManager(myRole)) {
+          setInvitations(await getFarmInvitations(farmId));
+        } else {
+          setInvitations([]);
         }
-
-        if (!user) {
-          router.push("/login");
-          return;
+      } catch (loadError) {
+        if (active) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : "Unable to load farm members.",
+          );
         }
-
-        setCurrentUser(user);
-
-        await loadMembers();
-      } catch (err) {
-        if (!mounted) {
-          return;
-        }
-
-        console.error(
-          "Failed to load farm members:",
-          err,
-        );
-
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Something went wrong while loading farm members.",
-        );
       } finally {
-        if (mounted) {
-          setLoading(false);
-        }
+        if (active) setLoading(false);
       }
     }
 
-    loadPage();
-
+    void load();
     return () => {
-      mounted = false;
+      active = false;
     };
-  }, [farmId]);
+  }, [farmId, router]);
 
-  /* =======================================================
-     CURRENT USER ROLE
-  ======================================================= */
-
-  const currentUserMembership =
-    members.find(
-      (member) =>
-        member.user_id === currentUser?.id,
-    );
-
-  const currentUserRole =
-    currentUserMembership?.role ??
-    currentUser?.role?.toUpperCase();
-
-  const isOwner =
-    currentUserRole === "OWNER";
-
-  /* =======================================================
-     DISPLAY USER
-  ======================================================= */
-
-  function getMemberDisplayName(
-    member: FarmMember,
-  ): string {
-    if (member.user?.name) {
-      return member.user.name;
+  async function refreshMembers() {
+    const updatedMembers = await getFarmMembers(farmId);
+    setMembers(updatedMembers);
+    if (isFarmManager(
+      updatedMembers.find((member) => member.user_id === user?.id)?.role,
+    )) {
+      setInvitations(await getFarmInvitations(farmId));
     }
-
-    if (member.user?.email) {
-      return member.user.email;
-    }
-
-    return `User #${member.user_id}`;
   }
 
-  /* =======================================================
-     ADD MEMBER
-  ======================================================= */
-
-  async function handleAddMember(
-    event: FormEvent<HTMLFormElement>,
-  ) {
+  async function handleInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    if (!isOwner) {
-      setError(
-        "Only the farm owner can add members.",
-      );
-
-      return;
-    }
-
-    const value =
-      emailOrUserId.trim();
-
-    if (!value) {
-      setError(
-        "Enter a user ID.",
-      );
-
-      return;
-    }
-
-    const userId =
-      Number(value);
-
-    if (
-      !Number.isInteger(userId) ||
-      userId <= 0
-    ) {
-      setError(
-        "Please enter a valid user ID.",
-      );
-
-      return;
-    }
+    setSubmitting(true);
+    setError("");
 
     try {
-      setSubmitting(true);
-      setError(null);
-      setSuccess(null);
-
-      const response =
-        await apiRequest(
-          `/api/v1/farms/${farmId}/members`,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              user_id: userId,
-              role: newRole,
-            }),
-          },
-        );
-
-      if (!response.ok) {
-        let message =
-          "Unable to add member.";
-
-        try {
-          const data: ApiError =
-            await response.json();
-
-          if (data.detail) {
-            message = data.detail;
-          }
-        } catch {
-          // Ignore JSON parsing errors.
-        }
-
-        throw new Error(message);
-      }
-
-      await loadMembers();
-
-      setEmailOrUserId("");
-      setNewRole("MEMBER");
-
-      setSuccess(
-        "Member added successfully.",
+      const invitation = await createFarmInvitation(farmId, {
+        email,
+        role: inviteRole,
+      });
+      setInviteLink(
+        `${window.location.origin}/user/farms/${farmId}/invitations/accept#${invitation.invitation_token}`,
       );
-    } catch (err) {
-      console.error(
-        "Failed to add member:",
-        err,
-      );
-
+      setInviteLinkId(invitation.id);
+      setEmail("");
+      await refreshMembers();
+    } catch (inviteError) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to add member.",
+        inviteError instanceof Error
+          ? inviteError.message
+          : "Unable to create the invitation.",
       );
     } finally {
       setSubmitting(false);
     }
   }
 
-  /* =======================================================
-     START EDITING
-  ======================================================= */
-
-  function startEditing(
-    member: FarmMember,
-  ) {
-    if (!isOwner) {
-      return;
-    }
-
-    if (member.role === "OWNER") {
-      return;
-    }
-
-    setEditingUserId(
-      member.user_id,
-    );
-
-    setEditingRole(
-      member.role,
-    );
-
-    setError(null);
-    setSuccess(null);
-  }
-
-  /* =======================================================
-     CANCEL EDIT
-  ======================================================= */
-
-  function cancelEditing() {
-    setEditingUserId(null);
-    setEditingRole("MEMBER");
-  }
-
-  /* =======================================================
-     UPDATE MEMBER
-  ======================================================= */
-
-  async function handleUpdateMember(
-    userId: number,
-  ) {
-    if (!isOwner) {
-      setError(
-        "Only the farm owner can change member roles.",
-      );
-
-      return;
-    }
-
+  async function handleRoleSave(member: FarmMember) {
+    setSubmitting(true);
+    setError("");
     try {
-      setSubmitting(true);
-      setError(null);
-      setSuccess(null);
-
-      const response =
-        await apiRequest(
-          `/api/v1/farms/${farmId}/members/${userId}`,
-          {
-            method: "PATCH",
-            body: JSON.stringify({
-              role: editingRole,
-            }),
-          },
-        );
-
-      if (!response.ok) {
-        let message =
-          "Unable to update member.";
-
-        try {
-          const data: ApiError =
-            await response.json();
-
-          if (data.detail) {
-            message = data.detail;
-          }
-        } catch {
-          // Ignore JSON parsing errors.
-        }
-
-        throw new Error(message);
-      }
-
-      await loadMembers();
-
-      cancelEditing();
-
-      setSuccess(
-        "Member role updated successfully.",
-      );
-    } catch (err) {
-      console.error(
-        "Failed to update member:",
-        err,
-      );
-
+      await updateFarmMember(farmId, member.user_id, {
+        role: editingRole,
+      });
+      setEditingMemberId(null);
+      await refreshMembers();
+    } catch (updateError) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to update member.",
+        updateError instanceof Error
+          ? updateError.message
+          : "Unable to update the member role.",
       );
     } finally {
       setSubmitting(false);
     }
   }
 
-  /* =======================================================
-     REMOVE MEMBER
-  ======================================================= */
-
-  async function handleRemoveMember(
-    member: FarmMember,
-  ) {
-    if (!isOwner) {
-      setError(
-        "Only the farm owner can remove members.",
-      );
-
-      return;
-    }
-
-    if (member.role === "OWNER") {
-      setError(
-        "The farm owner cannot be removed.",
-      );
-
-      return;
-    }
-
-    const confirmed =
-      window.confirm(
-        `Remove ${getMemberDisplayName(member)} from this farm?`,
-      );
-
-    if (!confirmed) {
-      return;
-    }
-
+  async function handleRemove(member: FarmMember) {
+    if (!window.confirm(`Remove ${member.email} from this farm?`)) return;
+    setSubmitting(true);
+    setError("");
     try {
-      setRemovingUserId(
-        member.user_id,
-      );
-
-      setError(null);
-      setSuccess(null);
-
-      const response =
-        await apiRequest(
-          `/api/v1/farms/${farmId}/members/${member.user_id}`,
-          {
-            method: "DELETE",
-          },
-        );
-
-      if (!response.ok) {
-        let message =
-          "Unable to remove member.";
-
-        try {
-          const data: ApiError =
-            await response.json();
-
-          if (data.detail) {
-            message = data.detail;
-          }
-        } catch {
-          // Ignore JSON parsing errors.
-        }
-
-        throw new Error(message);
-      }
-
-      await loadMembers();
-
-      setSuccess(
-        "Member removed successfully.",
-      );
-    } catch (err) {
-      console.error(
-        "Failed to remove member:",
-        err,
-      );
-
+      await removeFarmMember(farmId, member.user_id);
+      await refreshMembers();
+    } catch (removeError) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to remove member.",
+        removeError instanceof Error
+          ? removeError.message
+          : "Unable to remove the member.",
       );
     } finally {
-      setRemovingUserId(null);
+      setSubmitting(false);
     }
   }
 
-  /* =======================================================
-     ROLE BADGE
-  ======================================================= */
-
-  function roleBadgeClass(
-    role: MemberRole,
-  ): string {
-    switch (role) {
-      case "OWNER":
-        return "bg-purple-100 text-purple-700";
-
-      case "MANAGER":
-        return "bg-blue-100 text-blue-700";
-
-      default:
-        return "bg-slate-100 text-slate-700";
+  async function handleRevoke(invitation: FarmInvitation) {
+    if (!window.confirm(`Revoke the invitation for ${invitation.email}?`)) {
+      return;
+    }
+    setSubmitting(true);
+    setError("");
+    try {
+      await revokeFarmInvitation(farmId, invitation.id);
+      setInvitations((current) =>
+        current.filter((entry) => entry.id !== invitation.id),
+      );
+      if (inviteLinkId === invitation.id) {
+        setInviteLink("");
+        setInviteLinkId(null);
+      }
+    } catch (revokeError) {
+      setError(
+        revokeError instanceof Error
+          ? revokeError.message
+          : "Unable to revoke the invitation.",
+      );
+    } finally {
+      setSubmitting(false);
     }
   }
 
-  /* =======================================================
-     LOADING STATE
-  ======================================================= */
+  async function copyInvitationLink() {
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+    } catch (copyError) {
+      setError(
+        copyError instanceof Error
+          ? `Unable to copy the link: ${copyError.message}`
+          : "Unable to copy the invitation link.",
+      );
+    }
+  }
 
   if (loading) {
     return (
-      <main className="min-h-screen bg-slate-50 p-6">
-        <div className="mx-auto max-w-6xl">
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-            <div className="animate-pulse space-y-6">
-              <div className="h-8 w-48 rounded bg-slate-200" />
-
-              <div className="h-12 w-full rounded bg-slate-200" />
-
-              <div className="space-y-3">
-                <div className="h-16 rounded bg-slate-200" />
-                <div className="h-16 rounded bg-slate-200" />
-                <div className="h-16 rounded bg-slate-200" />
-              </div>
-            </div>
-          </div>
+      <main className="min-h-screen bg-slate-50 p-4 sm:p-6">
+        <div className="mx-auto max-w-7xl">
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <p className="text-sm text-slate-500" role="status">
+              Loading farm members...
+            </p>
+          </section>
         </div>
       </main>
     );
   }
 
-  /* =======================================================
-     PAGE
-  ======================================================= */
-
   return (
     <main className="min-h-screen bg-slate-50 p-4 sm:p-6">
-      <div className="mx-auto max-w-6xl space-y-6">
-
-        {/* =================================================
-            HEADER
-        ================================================= */}
-
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-
-            <div>
-              <p className="text-sm font-medium text-slate-500">
-                Farm #{farmId}
-              </p>
-
-              <h1 className="mt-1 text-2xl font-bold text-slate-900">
-                Farm Members
-              </h1>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Manage the users who have access to this farm.
-              </p>
+      <div className="mx-auto max-w-7xl space-y-6">
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="p-6 sm:p-8">
+            <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+              <div>
+                <Link
+                  href={`/user/farms/${farmId}`}
+                  className="inline-flex items-center text-sm font-medium text-slate-500 transition hover:text-slate-900"
+                >
+                  ← Back to farm
+                </Link>
+                <div className="mt-5 flex items-start gap-4">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-green-100 text-2xl">
+                    ♙
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                      Farm access
+                    </p>
+                    <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+                      Farm members
+                    </h1>
+                    <p className="mt-2 text-sm text-slate-500">
+                      Manage people, roles, and invitations for this farm.
+                    </p>
+                  </div>
+                </div>
+              </div>
+              {isOwner && (
+                <Link
+                  href={`/user/farms/${farmId}/settings`}
+                  className="inline-flex items-center justify-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  Farm settings
+                </Link>
+              )}
             </div>
+          </div>
+        </section>
 
-            <button
-              type="button"
-              onClick={() =>
-                router.push(
-                  `/dashboard/farms/${farmId}`,
+        <section
+          aria-label="Farm access summary"
+          className="grid gap-4 sm:grid-cols-3"
+        >
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <p className="text-sm font-medium text-slate-500">Members</p>
+            <p className="mt-2 text-3xl font-bold text-slate-950">
+              {members.length}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <p className="text-sm font-medium text-slate-500">
+              Pending invitations
+            </p>
+            <p className="mt-2 text-3xl font-bold text-emerald-600">
+              {canManage ? invitations.length : "—"}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <p className="text-sm font-medium text-slate-500">Your role</p>
+            <p className="mt-2 text-xl font-bold text-slate-950">
+              {currentMembership
+                ? formatRole(currentMembership.role)
+                : "—"}
+            </p>
+          </div>
+        </section>
+
+      {error && (
+        <div
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          role="alert"
+        >
+          {error}
+        </div>
+      )}
+
+      {canManage && (
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-200 px-6 py-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-lg text-emerald-700">
+                  +
+                </div>
+                <div>
+                  <h2 className="text-lg font-semibold text-slate-900">
+                    Invite a member
+                  </h2>
+                  <p className="mt-1 max-w-2xl text-sm text-slate-500">
+                    Invitees must use the matching email address. Links expire
+                    after 7 days and can only be used once.
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+                Owner or manager
+              </span>
+            </div>
+          </div>
+          <div className="p-6">
+          <form
+            className="mt-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px_auto]"
+            onSubmit={handleInvite}
+          >
+            <label className="sr-only" htmlFor="invite-email">
+              Member email
+            </label>
+            <input
+              id="invite-email"
+              type="email"
+              required
+              maxLength={255}
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="name@example.com"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-100"
+            />
+            <label className="sr-only" htmlFor="invite-role">
+              Member role
+            </label>
+            <select
+              id="invite-role"
+              value={inviteRole}
+              onChange={(event) =>
+                setInviteRole(
+                  event.target.value as Exclude<FarmRole, "owner">,
                 )
               }
-              className="inline-flex items-center justify-center rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
             >
-              Back to farm
+              {ASSIGNABLE_ROLES.map((role) => (
+                <option key={role} value={role}>
+                  {formatRole(role)}
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {submitting ? "Creating..." : "Create invite"}
             </button>
+          </form>
 
-          </div>
-        </section>
-
-        {/* =================================================
-            ALERTS
-        ================================================= */}
-
-        {error && (
-          <div
-            role="alert"
-            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-          >
-            {error}
-          </div>
-        )}
-
-        {success && (
-          <div
-            role="status"
-            className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700"
-          >
-            {success}
-          </div>
-        )}
-
-        {/* =================================================
-            ADD MEMBER
-        ================================================= */}
-
-        {isOwner && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-
-            <div className="mb-5">
-              <h2 className="text-lg font-semibold text-slate-900">
-                Add Member
-              </h2>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Add an existing AgriCore user to this farm.
+          {inviteLink && (
+            <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+              <p className="text-sm font-semibold text-emerald-950">
+                Invitation link
               </p>
-            </div>
-
-            <form
-              onSubmit={handleAddMember}
-              className="grid gap-4 md:grid-cols-[1fr_180px_auto]"
-            >
-              <div>
-                <label
-                  htmlFor="user-id"
-                  className="mb-1.5 block text-sm font-medium text-slate-700"
-                >
-                  User ID
-                </label>
-
+              <p className="mt-1 text-xs text-emerald-900">
+                Copy and share this link securely. It will not be shown again
+                after you leave this page.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
                 <input
-                  id="user-id"
-                  type="number"
-                  min="1"
-                  value={emailOrUserId}
-                  onChange={(event) =>
-                    setEmailOrUserId(
-                      event.target.value,
-                    )
-                  }
-                  placeholder="Enter user ID"
-                  disabled={submitting}
-                  className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-slate-500 focus:ring-2 focus:ring-slate-200 disabled:bg-slate-100"
+                  aria-label="Invitation link"
+                  readOnly
+                  value={inviteLink}
+                  className="min-w-0 flex-1 rounded-xl border border-emerald-200 bg-white px-3 py-2.5 text-sm text-slate-700"
                 />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="member-role"
-                  className="mb-1.5 block text-sm font-medium text-slate-700"
-                >
-                  Role
-                </label>
-
-                <select
-                  id="member-role"
-                  value={newRole}
-                  onChange={(event) =>
-                    setNewRole(
-                      event.target.value as MemberRole,
-                    )
-                  }
-                  disabled={submitting}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 outline-none transition focus:border-slate-500 focus:ring-2 focus:ring-slate-200 disabled:bg-slate-100"
-                >
-                  <option value="MEMBER">
-                    Member
-                  </option>
-
-                  <option value="MANAGER">
-                    Manager
-                  </option>
-                </select>
-              </div>
-
-              <div className="flex items-end">
                 <button
-                  type="submit"
-                  disabled={
-                    submitting ||
-                    !emailOrUserId.trim()
-                  }
-                  className="w-full rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
+                  type="button"
+                  onClick={() => void copyInvitationLink()}
+                  className="rounded-xl border border-emerald-700 px-4 py-2.5 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-100"
                 >
-                  {submitting
-                    ? "Adding..."
-                    : "Add Member"}
+                  Copy link
                 </button>
               </div>
-            </form>
-          </section>
-        )}
-
-        {/* =================================================
-            PERMISSION NOTICE
-        ================================================= */}
-
-        {!isOwner && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            You can view this farm's members, but only the
-            farm owner can add, edit, or remove members.
-          </div>
-        )}
-
-        {/* =================================================
-            MEMBERS TABLE
-        ================================================= */}
-
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-
-          <div className="border-b border-slate-200 px-6 py-5">
-            <div className="flex items-center justify-between">
-
-              <div>
-                <h2 className="text-lg font-semibold text-slate-900">
-                  Members
-                </h2>
-
-                <p className="mt-1 text-sm text-slate-500">
-                  {members.length}{" "}
-                  {members.length === 1
-                    ? "member"
-                    : "members"}
-                </p>
-              </div>
-
-            </div>
-          </div>
-
-          {members.length === 0 ? (
-            <div className="px-6 py-12 text-center">
-              <h3 className="text-sm font-semibold text-slate-900">
-                No members found
-              </h3>
-
-              <p className="mt-1 text-sm text-slate-500">
-                This farm currently has no membership records.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-
-              <table className="w-full min-w-[700px] border-collapse">
-
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-left">
-                    <th className="px-6 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Member
-                    </th>
-
-                    <th className="px-6 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Role
-                    </th>
-
-                    {isOwner && (
-                      <th className="px-6 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">
-                        Actions
-                      </th>
-                    )}
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {members.map((member) => {
-                    const isEditing =
-                      editingUserId ===
-                      member.user_id;
-
-                    const isRemoving =
-                      removingUserId ===
-                      member.user_id;
-
-                    const isMemberOwner =
-                      member.role === "OWNER";
-
-                    return (
-                      <tr
-                        key={member.id}
-                        className="border-b border-slate-100 last:border-0"
-                      >
-
-                        {/* MEMBER */}
-
-                        <td className="px-6 py-4">
-                          <div>
-                            <p className="font-medium text-slate-900">
-                              {getMemberDisplayName(
-                                member,
-                              )}
-                            </p>
-
-                            <p className="mt-0.5 text-xs text-slate-500">
-                              User ID:{" "}
-                              {member.user_id}
-                            </p>
-                          </div>
-                        </td>
-
-                        {/* ROLE */}
-
-                        <td className="px-6 py-4">
-                          {isEditing ? (
-                            <select
-                              value={editingRole}
-                              onChange={(event) =>
-                                setEditingRole(
-                                  event.target.value as MemberRole,
-                                )
-                              }
-                              disabled={submitting}
-                              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-slate-500 focus:ring-2 focus:ring-slate-200"
-                            >
-                              <option value="MEMBER">
-                                Member
-                              </option>
-
-                              <option value="MANAGER">
-                                Manager
-                              </option>
-                            </select>
-                          ) : (
-                            <span
-                              className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${roleBadgeClass(
-                                member.role,
-                              )}`}
-                            >
-                              {member.role}
-                            </span>
-                          )}
-                        </td>
-
-                        {/* ACTIONS */}
-
-                        {isOwner && (
-                          <td className="px-6 py-4">
-                            <div className="flex justify-end gap-2">
-
-                              {isMemberOwner ? (
-                                <span className="text-sm text-slate-400">
-                                  —
-                                </span>
-                              ) : isEditing ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleUpdateMember(
-                                        member.user_id,
-                                      )
-                                    }
-                                    disabled={
-                                      submitting
-                                    }
-                                    className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
-                                  >
-                                    {submitting
-                                      ? "Saving..."
-                                      : "Save"}
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={
-                                      cancelEditing
-                                    }
-                                    disabled={
-                                      submitting
-                                    }
-                                    className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-                                  >
-                                    Cancel
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      startEditing(
-                                        member,
-                                      )
-                                    }
-                                    className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                                  >
-                                    Edit
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleRemoveMember(
-                                        member,
-                                      )
-                                    }
-                                    disabled={
-                                      isRemoving
-                                    }
-                                    className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-                                  >
-                                    {isRemoving
-                                      ? "Removing..."
-                                      : "Remove"}
-                                  </button>
-                                </>
-                              )}
-
-                            </div>
-                          </td>
-                        )}
-
-                      </tr>
-                    );
-                  })}
-                </tbody>
-
-              </table>
             </div>
           )}
-
+          </div>
         </section>
+      )}
 
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="border-b border-slate-200 px-6 py-4">
+          <h2 className="font-semibold text-slate-900">Current members</h2>
+        </div>
+        {members.length === 0 ? (
+          <p className="px-6 py-10 text-center text-sm text-slate-500">
+            No members found.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left">
+              <thead className="bg-slate-50">
+                <tr>
+                  <th className="px-6 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Member
+                  </th>
+                  <th className="px-6 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Role
+                  </th>
+                  {canManage && (
+                    <th className="px-6 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Actions
+                    </th>
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {members.map((member) => (
+                  <tr
+                    key={member.id}
+                    className="border-t border-slate-100"
+                  >
+                    <td className="px-6 py-4">
+                      <p className="font-medium text-slate-900">
+                        {member.email}
+                        {member.user_id === user?.id && (
+                          <span className="ml-2 text-xs text-slate-500">
+                            (you)
+                          </span>
+                        )}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Joined{" "}
+                        {new Date(member.joined_at).toLocaleDateString()}
+                      </p>
+                    </td>
+                    <td className="px-6 py-4">
+                      {editingMemberId === member.id ? (
+                        <select
+                          aria-label={`Role for ${member.email}`}
+                          value={editingRole}
+                          onChange={(event) =>
+                            setEditingRole(
+                              event.target.value as Exclude<FarmRole, "owner">,
+                            )
+                          }
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                        >
+                          {ASSIGNABLE_ROLES.map((role) => (
+                            <option key={role} value={role}>
+                              {formatRole(role)}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                          {formatRole(member.role)}
+                        </span>
+                      )}
+                    </td>
+                    {canManage && (
+                      <td className="px-6 py-4">
+                        {member.role === "owner" ? (
+                          <span className="block text-right text-sm text-slate-400">
+                            Owner
+                          </span>
+                        ) : editingMemberId === member.id ? (
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => void handleRoleSave(member)}
+                              className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingMemberId(null)}
+                              className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const role = member.role;
+                                if (role === "owner") return;
+                                setEditingMemberId(member.id);
+                                setEditingRole(role);
+                              }}
+                              className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700"
+                            >
+                              Edit role
+                            </button>
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => void handleRemove(member)}
+                              className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {canManage && (
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-200 px-6 py-4">
+            <h2 className="font-semibold text-slate-900">
+              Pending invitations
+            </h2>
+          </div>
+          {invitations.length === 0 ? (
+            <p className="px-6 py-8 text-sm text-slate-500">
+              There are no pending invitations.
+            </p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {invitations.map((invitation) => (
+                <li
+                  key={invitation.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-6 py-4"
+                >
+                  <div>
+                    <p className="font-medium text-slate-900">
+                      {invitation.email}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {formatRole(invitation.role)} · Expires{" "}
+                      {new Date(invitation.expires_at).toLocaleDateString()}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleRevoke(invitation)}
+                    className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    Revoke
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       </div>
     </main>
   );
 }
-

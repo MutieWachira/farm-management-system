@@ -1,6 +1,5 @@
 
 from datetime import date
-from decimal import Decimal
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -117,6 +116,7 @@ class FinancialTransactionService:
             transaction_id=transaction_id,
         )
 
+        self._ensure_manually_managed(transaction)
         changes = data.model_dump(exclude_unset=True)
 
         # Null means "leave unchanged" for required fields.
@@ -171,6 +171,7 @@ class FinancialTransactionService:
             transaction_id=transaction_id,
         )
 
+        self._ensure_manually_managed(transaction)
         try:
             self.repository.delete(transaction)
             self.db.commit()
@@ -180,3 +181,19 @@ class FinancialTransactionService:
 
     def get_totals(self, *, farm_id: UUID) -> list[dict]:
         return self.repository.totals_by_type_and_currency(farm_id)
+
+    @staticmethod
+    def _ensure_manually_managed(
+        transaction: FinancialTransaction,
+    ) -> None:
+        if (
+            transaction.source_activity_id is not None
+            or transaction.source_inventory_transaction_id is not None
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "This expense is managed by its source record. "
+                    "Update or delete that record instead."
+                ),
+            )

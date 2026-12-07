@@ -14,8 +14,9 @@ class Settings(BaseSettings):
 
     jwt_secret_key: str = Field(min_length=32)
     jwt_algorithm: str = "HS256"
+    totp_encryption_key: str | None = Field(default=None, min_length=32)
 
-    access_token_expire_minutes: int = 15
+    access_token_expire_minutes: int = 1440
     refresh_token_expire_days: int = 7
 
     model_config = SettingsConfigDict(

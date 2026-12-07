@@ -15,3 +15,10 @@ export interface CreateFarmRequest {
   area_hectares?: number;
   description?: string;
 }
+
+export interface UpdateFarmRequest {
+  name: string;
+  location: string;
+  area_hectares: number | null;
+  description: string | null;
+}

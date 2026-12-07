@@ -1,14 +1,15 @@
 
+import {
+  API_BASE_URL,
+  redirectToLogin,
+  redirectToLoginOnUnauthorized,
+} from "@/src/lib/api";
 import { getAccessToken } from "@/src/lib/auth_storage";
 
 import type {
   FarmLayoutResponse,
   FarmLayoutSave,
 } from "@/src/types/farm-layout";
-
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ??
-  "http://127.0.0.1:8000";
 
 async function requestLayout<T>(
   farmId: string,
@@ -17,13 +18,14 @@ async function requestLayout<T>(
   const token = getAccessToken();
 
   if (!token) {
+    redirectToLogin();
     throw new Error(
       "Your session has expired. Please log in again.",
     );
   }
 
   const response = await fetch(
-    `${API_URL}/api/v1/farms/${encodeURIComponent(farmId)}/layout`,
+    `${API_BASE_URL}/api/v1/farms/${encodeURIComponent(farmId)}/layout`,
     {
       ...options,
       headers: {
@@ -36,10 +38,7 @@ async function requestLayout<T>(
   );
 
   if (response.status === 401) {
-    if (typeof window !== "undefined") {
-      window.location.assign("/login");
-    }
-
+    redirectToLoginOnUnauthorized(response);
     throw new Error("Your session has expired. Please log in again.");
   }
 

@@ -2,7 +2,10 @@ import { apiRequest } from "./api";
 import { getAccessToken } from "./auth_storage";
 
 import type {
+  AcceptFarmInvitationResponse,
   AddFarmMemberRequest,
+  CreatedFarmInvitation,
+  FarmInvitation,
   FarmMember,
   UpdateFarmMemberRequest,
 } from "@/src/types/farm-member";
@@ -70,6 +73,58 @@ export function removeFarmMember(
     {
       method: "DELETE",
       headers: authHeaders(),
+    },
+  );
+}
+
+export function getFarmInvitations(
+  farmId: string,
+): Promise<FarmInvitation[]> {
+  return apiRequest<FarmInvitation[]>(
+    `/api/v1/farms/${farmId}/invitations`,
+    {
+      headers: authHeaders(),
+    },
+  );
+}
+
+export function createFarmInvitation(
+  farmId: string,
+  data: { email: string; role: Exclude<FarmInvitation["role"], "owner"> },
+): Promise<CreatedFarmInvitation> {
+  return apiRequest<CreatedFarmInvitation>(
+    `/api/v1/farms/${farmId}/invitations`,
+    {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify(data),
+    },
+  );
+}
+
+export function revokeFarmInvitation(
+  farmId: string,
+  invitationId: string,
+): Promise<void> {
+  return apiRequest<void>(
+    `/api/v1/farms/${farmId}/invitations/${invitationId}`,
+    {
+      method: "DELETE",
+      headers: authHeaders(),
+    },
+  );
+}
+
+export function acceptFarmInvitation(
+  farmId: string,
+  token: string,
+): Promise<AcceptFarmInvitationResponse> {
+  return apiRequest<AcceptFarmInvitationResponse>(
+    `/api/v1/farms/${farmId}/invitations/accept`,
+    {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ token }),
     },
   );
 }

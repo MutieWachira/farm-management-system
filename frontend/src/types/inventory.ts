@@ -51,6 +51,7 @@ export interface InventoryTransaction {
   item_id: string;
   movement_type: InventoryMovementType;
   quantity: InventoryQuantity;
+  amount: InventoryQuantity | null;
   unit_cost: InventoryQuantity | null;
   transaction_date: string;
   reference: string | null;
@@ -62,6 +63,7 @@ export interface InventoryTransaction {
 export interface CreateInventoryTransactionRequest {
   movement_type: InventoryMovementType;
   quantity: number;
+  amount?: number | null;
   unit_cost?: number | null;
   transaction_date?: string;
   reference?: string | null;

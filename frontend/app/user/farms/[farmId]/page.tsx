@@ -5,6 +5,11 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
 import { getCurrentUser } from "@/src/lib/auth-api";
+import {
+  API_BASE_URL,
+  redirectToLogin,
+  redirectToLoginOnUnauthorized,
+} from "@/src/lib/api";
 import { formatAcres } from "@/src/lib/area";
 
 type Farm = {
@@ -58,9 +63,6 @@ type WeatherRecommendations = {
   season: string[];
 };
 
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
-
 const WEATHER_GEOCODE_URL =
   "https://geocoding-api.open-meteo.com/v1/search";
 
@@ -75,6 +77,7 @@ type FarmSection = {
   href: string;
   icon: string;
   available: boolean;
+  ownerOnly?: boolean;
 };
 
 export default function FarmDetailsPage() {
@@ -126,6 +129,7 @@ export default function FarmDetailsPage() {
     const token = getAccessToken();
 
     if (!token) {
+      redirectToLogin();
       throw new Error(
         "Your session has expired. Please log in again.",
       );
@@ -139,11 +143,13 @@ export default function FarmDetailsPage() {
       headers.set("Content-Type", "application/json");
     }
 
-    return fetch(`${API_URL}${endpoint}`, {
+    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
       ...options,
       headers,
       cache: "no-store",
     });
+    redirectToLoginOnUnauthorized(response);
+    return response;
   }
 
   /**
@@ -668,9 +674,10 @@ export default function FarmDetailsPage() {
         title: "Settings",
         description:
           "Manage farm configuration and farm-level settings.",
-        href: `/dashboard/farms/${farmId}/settings`,
+        href: `/user/farms/${farmId}/settings`,
         icon: "⚙️",
-        available: false,
+        available: true,
+        ownerOnly: true,
       },
       {
         title: "Visualize Farm",
@@ -891,7 +898,7 @@ export default function FarmDetailsPage() {
 
               <div className="flex flex-wrap gap-3">
                 <Link
-                  href={`/dashboard/farms/${farm.id}/members`}
+                  href={`/user/farms/${farm.id}/members`}
                   className="inline-flex items-center justify-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
                 >
                   Manage members
@@ -899,7 +906,7 @@ export default function FarmDetailsPage() {
 
                 {isOwner && (
                   <Link
-                    href={`/dashboard/farms/${farm.id}/settings`}
+                    href={`/user/farms/${farm.id}/settings`}
                     className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
                   >
                     Farm settings
@@ -1232,6 +1239,10 @@ export default function FarmDetailsPage() {
 
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {farmSections.map((section) => {
+              if (section.ownerOnly && !isOwner) {
+                return null;
+              }
+
               if (!section.available) {
                 return (
                   <div

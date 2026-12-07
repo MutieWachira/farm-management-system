@@ -17,6 +17,12 @@ class InventoryTransactionCreate(BaseModel):
         max_digits=14,
         decimal_places=3,
     )
+    amount: Decimal | None = PydanticField(
+        default=None,
+        ge=0,
+        max_digits=14,
+        decimal_places=2,
+    )
     unit_cost: Decimal | None = PydanticField(
         default=None,
         ge=0,
@@ -38,6 +44,7 @@ class InventoryTransactionResponse(BaseModel):
     item_id: UUID
     movement_type: InventoryMovementType
     quantity: Decimal
+    amount: Decimal | None
     unit_cost: Decimal | None
     transaction_date: date
     reference: str | None

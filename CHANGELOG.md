@@ -10,9 +10,10 @@ The project follows Semantic Versioning:
 
 Releases are created from conventional commits on `main`. Use `feat` for MINOR
 releases, `fix` or `perf` for PATCH releases, and `!` or a `BREAKING CHANGE:`
-footer for MAJOR releases. Other commit types do not create a release. The
-release workflow updates the application version, tags the release, and
-generates GitHub release notes.
+footer for MAJOR releases. Other commit types do not create a release. For each
+release, the workflow versions the app, archives `Unreleased` here, generates
+`frontend/public/release-notes.json` for the What's New panel, tags the release,
+and publishes GitHub release notes.
 
 # AgriCore
 
@@ -25,6 +26,36 @@ AgriCore is a modern farm management system designed to help farmers and farm ma
 - Database: PostgreSQL
 - ORM: SQLAlchemy
 - Migrations: Alembic
+
+## [Unreleased]
+### Added
+- Added a public home landing page for visitors.
+- Increased access token lifetime to 24 hours.
+- Added ledger expense entries for farm activities with costs, including a migration to link existing activity costs.
+- Added activity references and synchronized them with their linked expenses.
+- Added inventory category and category-specific unit dropdowns.
+- Added total amount and expense-ledger synchronization for received inventory stock.
+- Added owner-editable farm settings and corrected farm settings/member navigation.
+- Added expiring, single-use farm invitations with email-bound acceptance.
+- Added a per-account first-run tour and a global What's New panel.
+- Added release-versioned What's New content generated from this changelog.
+- Redesigned the farm members and settings pages to match the farm workspace.
+- Added authenticated account profile settings with current-password verification and refresh-session revocation.
+- Added optional Google Authenticator-compatible two-factor authentication with encrypted TOTP secrets and login verification.
+
+### Fixed
+- Routed browser API requests through the Next.js `/backend-api` proxy to avoid mixed-content and direct-browser CORS failures.
+- Added a centralized API base URL and updated crop, field, farm member, layout, and password-reset requests to use the same-origin proxy.
+- Made optional crop fields nullable in the database model and added an Alembic migration for `planting_date`, `expected_harvest_date`, `actual_harvest_date`, `area_hectares`, and `expected_yield`.
+- Fixed crop creation when no actual harvest date or other optional crop details are provided.
+- Added a focused crop regression test for creating a crop with no optional fields.
+- Fixed field acreage validation at the exact remaining farm capacity.
+- Prevented crop planting on fallow fields and rejected past planting or harvest dates.
+- Redirected users to the login page when an authenticated API request returns `401`.
+- Kept activity-linked expenses synchronized with activity cost, date, and category; those entries must be changed through their activity.
+
+### Changed
+- Updated API proxy documentation with `API_PROXY_TARGET` and the backwards-compatible `NEXT_PUBLIC_API_URL` fallback.
 
 ## [0.13.2] - 2026-11-05
 ## Fix

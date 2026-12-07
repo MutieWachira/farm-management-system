@@ -5,6 +5,7 @@ from app.api.auth import router as auth_router
 from app.core.config import get_settings
 from app.api.farms import router as farm_router
 from app.api.farm_members import router as farm_members_router
+from app.api.farm_invitations import router as farm_invitations_router
 from app.api.fields import router as fields_router
 from app.api.crops import router as crops_router
 from app.api.farm_activities import router as farm_activities_router
@@ -57,6 +58,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(farm_router)
 app.include_router(farm_members_router)
+app.include_router(farm_invitations_router)
 app.include_router(fields_router)
 app.include_router(crops_router)
 app.include_router(farm_activities_router)

@@ -5,15 +5,21 @@ import argparse
 import json
 import re
 import subprocess
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION_FILE = ROOT / "backend/app/core/version.py"
 PACKAGE_FILE = ROOT / "frontend/package.json"
 LOCK_FILE = ROOT / "frontend/package-lock.json"
+CHANGELOG_FILE = ROOT / "CHANGELOG.md"
+RELEASE_NOTES_FILE = ROOT / "frontend/public/release-notes.json"
 VERSION_PATTERN = re.compile(r'^APP_VERSION = "(\d+)\.(\d+)\.(\d+)"$', re.MULTILINE)
 TAG_PATTERN = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 COMMIT_PATTERN = re.compile(r"^(?P<type>[a-z]+)(?:\([^)]+\))?(?P<breaking>!)?: .+$")
+COMMIT_SUBJECT_PATTERN = re.compile(
+    r"^(?P<type>[a-z]+)(?:\([^)]+\))?(?P<breaking>!)?: (?P<subject>.+)$"
+)
 BREAKING_FOOTER_PATTERN = re.compile(r"^BREAKING[ -]CHANGE:", re.MULTILINE)
 RELEASE_LEVELS = {"patch": 1, "minor": 2, "major": 3}
 
@@ -131,6 +137,150 @@ def synchronize_version(version: tuple[int, int, int]) -> None:
     LOCK_FILE.write_text(updated_lock, encoding="utf-8")
 
 
+def parse_release_entries(section: str) -> list[dict[str, str]]:
+    entries: list[dict[str, str]] = []
+    category = "Updates"
+
+    for line in section.splitlines():
+        if line.startswith("### "):
+            category = re.split(r"\s+[—–-]\s+", line[4:].strip(), maxsplit=1)[0]
+        elif line.startswith("- "):
+            note = display_release_note(category, line[2:].strip())
+            if note:
+                entries.append({"category": category, "note": note})
+        elif line[:1].isspace() and entries and line.strip():
+            if not line.lstrip().startswith(("-", "*")):
+                entries[-1]["note"] += f" {line.strip()}"
+
+    return entries
+
+
+def display_release_note(category: str, note: str) -> str:
+    category_prefix = f"{category} "
+    if note.casefold().startswith(category_prefix.casefold()):
+        note = note[len(category_prefix) :].lstrip()
+    if not note:
+        return ""
+    return note[0].upper() + note[1:]
+
+
+def release_entries_from_commits(messages: list[str]) -> list[dict[str, str]]:
+    entries: list[dict[str, str]] = []
+
+    for message in messages:
+        if classify_commit(message) is None:
+            continue
+        match = COMMIT_SUBJECT_PATTERN.fullmatch(message.splitlines()[0])
+        if match is None:
+            continue
+
+        commit_type = match.group("type")
+        if commit_type == "feat":
+            category = "Added"
+        elif commit_type == "fix":
+            category = "Fixed"
+        else:
+            category = "Changed"
+        entries.append(
+            {
+                "category": category,
+                "note": display_release_note(
+                    category,
+                    match.group("subject").strip(),
+                ),
+            }
+        )
+
+    return entries
+
+
+def group_release_entries(
+    entries: list[dict[str, str]],
+) -> list[dict[str, object]]:
+    groups: list[dict[str, object]] = []
+    groups_by_category: dict[str, dict[str, object]] = {}
+    for entry in entries:
+        category = entry["category"]
+        group = groups_by_category.get(category)
+        if group is None:
+            group = {"category": category, "notes": []}
+            groups.append(group)
+            groups_by_category[category] = group
+        notes = group["notes"]
+        if not isinstance(notes, list):
+            raise TypeError("Release note groups must contain a notes list.")
+        notes.append(entry["note"])
+    return groups
+
+
+def archive_unreleased_changelog(
+    content: str,
+    version: str,
+    release_date: str,
+    commit_messages_for_release: list[str],
+) -> tuple[str, list[dict[str, object]]]:
+    unreleased = re.search(r"(?m)^## \[Unreleased\]\s*$", content)
+    if unreleased is None:
+        raise ValueError("CHANGELOG.md is missing the [Unreleased] section.")
+
+    remainder = content[unreleased.end() :]
+    next_section = re.search(r"(?m)^## \[[^\]]+\]", remainder)
+    unreleased_body = (
+        remainder[: next_section.start()]
+        if next_section is not None
+        else remainder
+    )
+    entries = parse_release_entries(unreleased_body)
+    if not entries:
+        entries = release_entries_from_commits(commit_messages_for_release)
+    if not entries:
+        raise ValueError(
+            "No release notes were found in [Unreleased] or releasable commits."
+        )
+
+    groups = group_release_entries(entries)
+    markdown_groups = [
+        f"### {group['category']}\n"
+        + "\n".join(f"- {note}" for note in group["notes"])
+        for group in groups
+    ]
+    release_section = (
+        f"## [{version}] - {release_date}\n\n"
+        + "\n\n".join(markdown_groups)
+    )
+    historical_sections = (
+        remainder[next_section.start() :]
+        if next_section is not None
+        else ""
+    )
+    updated_content = (
+        content[: unreleased.start()]
+        + "## [Unreleased]\n\n"
+        + release_section
+        + "\n\n"
+        + historical_sections.lstrip("\n")
+    )
+    return updated_content, groups
+
+
+def write_release_notes(
+    version: str,
+    release_date: str,
+    sections: list[dict[str, object]],
+    output_path: Path = RELEASE_NOTES_FILE,
+) -> None:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "version": version,
+        "released_at": release_date,
+        "sections": sections,
+    }
+    output_path.write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline-ref", required=True)
@@ -160,8 +310,20 @@ def main() -> None:
         return
 
     next_version = bump_version(current_version, level)
+    version_string = ".".join(map(str, next_version))
+    release_date = date.today().isoformat()
+    changelog = CHANGELOG_FILE.read_text(encoding="utf-8")
+    updated_changelog, release_sections = archive_unreleased_changelog(
+        changelog,
+        version_string,
+        release_date,
+        messages,
+    )
+
     synchronize_version(next_version)
-    print(".".join(map(str, next_version)))
+    CHANGELOG_FILE.write_text(updated_changelog, encoding="utf-8")
+    write_release_notes(version_string, release_date, release_sections)
+    print(version_string)
 
 
 if __name__ == "__main__":

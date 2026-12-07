@@ -1,15 +1,16 @@
-from datetime import datetime
+from datetime import date
 from enum import Enum
 from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy import Date, Float, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 if TYPE_CHECKING:
-    from app.models.field import Field
     from app.models.farm_activity import FarmActivity
+    from app.models.field import Field
 
 class CropStatus(str, Enum):
     """Possible lifecycle states of a crop."""
@@ -40,19 +41,19 @@ class Crop(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
     )
 
-    planting_date: Mapped[datetime | None] = mapped_column(
+    planting_date: Mapped[date | None] = mapped_column(
         Date,
-        nullable=False,
+        nullable=True,
     )
 
-    expected_harvest_date: Mapped[datetime | None] = mapped_column(
+    expected_harvest_date: Mapped[date | None] = mapped_column(
         Date,
-        nullable=False,
+        nullable=True,
     )
 
-    actual_harvest_date: Mapped[datetime | None] = mapped_column(
+    actual_harvest_date: Mapped[date | None] = mapped_column(
         Date,
-        nullable =False,
+        nullable=True,
     )
 
     status: Mapped[CropStatus] = mapped_column(
@@ -63,12 +64,12 @@ class Crop(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     area_hectares: Mapped[float | None] = mapped_column(
         Float,
-        nullable=False,
+        nullable=True,
     )
 
     expected_yield: Mapped[float | None] =mapped_column(
         Float,
-        nullable=False,
+        nullable=True,
     )
 
     notes: Mapped[str |None] =mapped_column(

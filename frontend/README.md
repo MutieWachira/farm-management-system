@@ -22,11 +22,12 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 ## API and area units
 
-The browser calls the backend directly. Set `NEXT_PUBLIC_API_URL` to a backend
-URL reachable by the browser; the local default is `http://127.0.0.1:8000`.
-For HTTPS frontends, use an HTTPS backend URL and allow the frontend's exact
-origin in the backend CORS settings. Restart the Next.js server after changing
-the environment variable.
+Browser requests use the same-origin `/backend-api` path, which Next.js
+forwards to the backend. Set `API_PROXY_TARGET` to the backend base URL
+reachable from the Next.js server; the local default is
+`http://127.0.0.1:8000`. `NEXT_PUBLIC_API_URL` is also accepted as a
+backwards-compatible fallback. Restart the Next.js server after changing
+either variable.
 
 Farm, field, and crop areas are entered and displayed in acres. The frontend
 converts them to hectares for the existing backend API and storage contract.

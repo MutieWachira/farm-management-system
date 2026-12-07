@@ -1,26 +1,35 @@
-from sqlalchemy.orm import Session
-
 from datetime import datetime, timedelta, timezone
+
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.security import (
     create_access_token,
     create_refresh_token_value,
+    create_totp_provisioning_uri,
+    create_totp_secret,
+    decrypt_totp_secret,
+    encrypt_totp_secret,
     hash_password,
     hash_token,
     verify_password,
+    verify_totp_code,
 )
 from app.models.refresh_token import RefreshToken
+from app.models.user import User
 from app.repositories.refresh_token_repository import (
     RefreshTokenRepository,
 )
-from app.models.user import User
 from app.repositories.user_repository import UserRepository
-from app.schemas.auth import RegisterRequest
+from app.schemas.auth import RegisterRequest, UserProfileUpdateRequest
 
 
 class AuthenticationError(Exception):
     """Raised when authentication fails."""
+
+
+class MfaRequiredError(AuthenticationError):
+    """Raised when a valid password needs a second authentication factor."""
 
 
 class UserAlreadyExistsError(Exception):
@@ -58,10 +67,11 @@ class AuthService:
         return user
 
     def authenticate(
-    self,
-    email: str,
-    password: str,
-) -> tuple[str, str]:
+        self,
+        email: str,
+        password: str,
+        totp_code: str | None = None,
+    ) -> tuple[str, str]:
         """Authenticate a user and create an access/refresh token pair."""
 
         user = self.users.get_by_email(email.lower())
@@ -77,6 +87,15 @@ class AuthService:
             user.password_hash,
         ):
             raise AuthenticationError("Invalid credentials.")
+
+        if user.totp_enabled:
+            if not totp_code:
+                raise MfaRequiredError("Authenticator code required.")
+            if user.totp_secret_encrypted is None:
+                raise RuntimeError("Two-factor authentication is misconfigured.")
+            secret = decrypt_totp_secret(user.totp_secret_encrypted)
+            if not verify_totp_code(secret, totp_code):
+                raise AuthenticationError("Invalid credentials.")
 
         settings = get_settings()
 
@@ -100,6 +119,59 @@ class AuthService:
         self.session.commit()
 
         return access_token, refresh_token
+
+    def begin_totp_setup(
+        self,
+        user: User,
+        current_password: str,
+    ) -> tuple[str, str]:
+        """Create a pending encrypted secret and return its enrollment details."""
+        if not verify_password(current_password, user.password_hash):
+            raise AuthenticationError("Current password is incorrect.")
+        if user.totp_enabled:
+            raise AuthenticationError("Two-factor authentication is already enabled.")
+
+        secret = create_totp_secret()
+        user.totp_pending_secret_encrypted = encrypt_totp_secret(secret)
+        self.session.commit()
+        return secret, create_totp_provisioning_uri(secret, user.email)
+
+    def enable_totp(self, user: User, code: str) -> None:
+        """Enable TOTP after proving the authenticator was configured correctly."""
+        if user.totp_pending_secret_encrypted is None:
+            raise AuthenticationError("Start authenticator setup before enabling it.")
+
+        secret = decrypt_totp_secret(user.totp_pending_secret_encrypted)
+        if not verify_totp_code(secret, code):
+            raise AuthenticationError("Invalid authenticator code.")
+
+        user.totp_secret_encrypted = user.totp_pending_secret_encrypted
+        user.totp_pending_secret_encrypted = None
+        user.totp_enabled = True
+        self.refresh_tokens.revoke_all_for_user(user.id)
+        self.session.commit()
+
+    def disable_totp(
+        self,
+        user: User,
+        current_password: str,
+        code: str,
+    ) -> None:
+        """Disable TOTP only after verifying both existing factors."""
+        if not verify_password(current_password, user.password_hash):
+            raise AuthenticationError("Current password is incorrect.")
+        if not user.totp_enabled or user.totp_secret_encrypted is None:
+            raise AuthenticationError("Two-factor authentication is not enabled.")
+
+        secret = decrypt_totp_secret(user.totp_secret_encrypted)
+        if not verify_totp_code(secret, code):
+            raise AuthenticationError("Invalid authenticator code.")
+
+        user.totp_secret_encrypted = None
+        user.totp_pending_secret_encrypted = None
+        user.totp_enabled = False
+        self.refresh_tokens.revoke_all_for_user(user.id)
+        self.session.commit()
 
     def refresh(
     self,
@@ -166,3 +238,33 @@ class AuthService:
         if stored_token is not None:
             self.refresh_tokens.revoke(stored_token)
             self.session.commit()
+
+    def update_profile(
+        self,
+        user: User,
+        data: UserProfileUpdateRequest,
+    ) -> User:
+        """Update the authenticated user's editable profile fields."""
+
+        user.first_name = data.first_name
+        user.last_name = data.last_name
+        self.session.commit()
+        return user
+
+    def change_password(
+        self,
+        user: User,
+        current_password: str,
+        new_password: str,
+    ) -> None:
+        """Change a user's password and revoke all refresh-token sessions."""
+
+        if not verify_password(current_password, user.password_hash):
+            raise AuthenticationError("Current password is incorrect.")
+
+        if current_password == new_password:
+            raise AuthenticationError("New password must be different.")
+
+        user.password_hash = hash_password(new_password)
+        self.refresh_tokens.revoke_all_for_user(user.id)
+        self.session.commit()

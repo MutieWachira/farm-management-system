@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { register } from "@/src/lib/auth-api";
+import { getSafeReturnPath } from "@/src/lib/return-path";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -39,7 +40,9 @@ export default function RegisterPage() {
     try {
       await register(form);
 
-      router.push("/login");
+      const nextPath = new URLSearchParams(window.location.search).get("next");
+      const returnPath = getSafeReturnPath(nextPath, "/user/dashboard");
+      router.push(`/login?next=${encodeURIComponent(returnPath)}`);
     } catch (err) {
       setError(
         err instanceof Error

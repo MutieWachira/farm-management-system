@@ -1,20 +1,55 @@
 
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 
 import { login } from "@/src/lib/auth-api";
 import { saveTokens } from "@/src/lib/auth_storage";
+import { getSafeReturnPath } from "@/src/lib/return-path";
+
+function subscribeToLocation(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+
+function getPasswordChangedFromLocation(): boolean {
+  return (
+    new URLSearchParams(window.location.search).get("passwordChanged") === "1"
+  );
+}
+
+function getTwoFactorNoticeFromLocation(): string {
+  const search = new URLSearchParams(window.location.search);
+  if (search.get("twoFactorEnabled") === "1") {
+    return "Two-factor authentication is enabled. Sign in with your authenticator code.";
+  }
+  if (search.get("twoFactorDisabled") === "1") {
+    return "Two-factor authentication is disabled. Sign in with your password.";
+  }
+  return "";
+}
 
 export default function LoginPage() {
   const router = useRouter();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [totpCode, setTotpCode] = useState("");
+  const [requiresTotp, setRequiresTotp] = useState(false);
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const passwordChanged = useSyncExternalStore(
+    subscribeToLocation,
+    getPasswordChangedFromLocation,
+    () => false,
+  );
+  const twoFactorNotice = useSyncExternalStore(
+    subscribeToLocation,
+    getTwoFactorNoticeFromLocation,
+    () => "",
+  );
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -26,15 +61,25 @@ export default function LoginPage() {
       const tokens = await login({
         email,
         password,
+        ...(requiresTotp ? { totp_code: totpCode } : {}),
       });
+
+      if (tokens.mfa_required) {
+        setRequiresTotp(true);
+        setError("");
+        return;
+      }
+      if (!tokens.access_token || !tokens.refresh_token) {
+        throw new Error("Unable to sign in. Please try again.");
+      }
 
       saveTokens(
         tokens.access_token,
         tokens.refresh_token,
       );
 
-      // Use an absolute route.
-      router.push("/user/dashboard");
+      const nextPath = new URLSearchParams(window.location.search).get("next");
+      router.replace(getSafeReturnPath(nextPath, "/user/dashboard"));
     } catch (err) {
       setError(
         err instanceof Error
@@ -101,6 +146,23 @@ export default function LoginPage() {
             Sign in to manage your farm.
           </p>
         </div>
+
+        {passwordChanged && (
+          <p
+            className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+            role="status"
+          >
+            Your password was changed. Sign in with your new password.
+          </p>
+        )}
+        {twoFactorNotice && (
+          <p
+            className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+            role="status"
+          >
+            {twoFactorNotice}
+          </p>
+        )}
 
         {/* Login Card */}
         <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-xl shadow-slate-900/5">
@@ -212,6 +274,41 @@ export default function LoginPage() {
               </div>
             </div>
 
+            {requiresTotp && (
+              <div>
+                <label
+                  htmlFor="authenticator-code"
+                  className="mb-2 block text-sm font-semibold text-slate-700"
+                >
+                  Authenticator code
+                </label>
+                <input
+                  id="authenticator-code"
+                  name="totp_code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  required
+                  autoFocus
+                  value={totpCode}
+                  onChange={(event) =>
+                    setTotpCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm tracking-[0.3em] text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
+                  placeholder="000000"
+                  aria-describedby="authenticator-code-help"
+                />
+                <p
+                  id="authenticator-code-help"
+                  className="mt-1.5 text-xs text-slate-500"
+                >
+                  Enter the six-digit code from your authenticator app.
+                </p>
+              </div>
+            )}
+
             {/* Error */}
             {error && (
               <div
@@ -312,8 +409,6 @@ export default function LoginPage() {
 
             {/* Forget password */}
             <div className="mt-6 flex justify-center gap-2 text-sm text-slate-600">
-              <p>Did you forget your password?</p>
-
               <a
                 href="/forgetpass"
                 className="font-semibold text-emerald-600 hover:text-emerald-700"
@@ -323,7 +418,7 @@ export default function LoginPage() {
             </div>
             {/* Register */}
             <div className="mt-6 flex justify-center gap-2 text-sm text-slate-600">
-              <p>Don't have an account?</p>
+              <p>Don&apos;t have an account?</p>
 
               <a
                 href="/register"

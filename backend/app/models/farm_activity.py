@@ -88,6 +88,11 @@ class FarmActivity(
         nullable=True,
     )
 
+    reference: Mapped[str | None] = mapped_column(
+        String(150),
+        nullable=True,
+    )
+
     farm: Mapped["Farm"] = relationship(
         back_populates="activities",
     )

@@ -49,7 +49,12 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add backend/app/core/version.py frontend/package.json frontend/package-lock.json
+          git add \
+            backend/app/core/version.py \
+            frontend/package.json \
+            frontend/package-lock.json \
+            CHANGELOG.md \
+            frontend/public/release-notes.json
           git commit -m "chore(release): v$VERSION"
           git tag "v$VERSION"
           git push origin HEAD:main

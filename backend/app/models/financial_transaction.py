@@ -14,6 +14,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -82,6 +83,14 @@ class FinancialTransaction(
             "farm_id",
             "transaction_date",
         ),
+        UniqueConstraint(
+            "source_activity_id",
+            name="uq_financial_transactions_source_activity_id",
+        ),
+        UniqueConstraint(
+            "source_inventory_transaction_id",
+            name="uq_financial_transactions_source_inventory_transaction_id",
+        ),
     )
 
     farm_id: Mapped[UUID] = mapped_column(
@@ -133,6 +142,16 @@ class FinancialTransaction(
 
     reference: Mapped[str | None] = mapped_column(
         String(150),
+        nullable=True,
+    )
+
+    source_activity_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("farm_activities.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+
+    source_inventory_transaction_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("inventory_transactions.id", ondelete="CASCADE"),
         nullable=True,
     )
 

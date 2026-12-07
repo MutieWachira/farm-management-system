@@ -1,9 +1,9 @@
+import secrets
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
-import secrets
 
 from app.models.refresh_token import RefreshToken
 
@@ -34,6 +34,18 @@ class RefreshTokenRepository:
     def revoke(self, token: RefreshToken) -> None:
         token.revoked_at = datetime.now(timezone.utc)
         self.session.flush()
+
+    def revoke_all_for_user(self, user_id: UUID) -> None:
+        statement = (
+            update(RefreshToken)
+            .where(
+                RefreshToken.user_id == user_id,
+                RefreshToken.revoked_at.is_(None),
+            )
+            .values(revoked_at=datetime.now(timezone.utc))
+            .execution_options(synchronize_session=False)
+        )
+        self.session.execute(statement)
 
     def create_refresh_token_value() -> str:
         """Generate a cryptographically secure refresh token."""

@@ -6,8 +6,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 if TYPE_CHECKING:
-    from app.models.farm_membership import FarmMembership
     from app.models.farm import Farm
+    from app.models.farm_membership import FarmMembership
 
 
 class User(
@@ -42,6 +42,19 @@ class User(
         Boolean,
         nullable=False,
         default=True,
+    )
+    totp_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+    totp_secret_encrypted: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+    totp_pending_secret_encrypted: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
     )
 
     memberships: Mapped[list["FarmMembership"]] = relationship(

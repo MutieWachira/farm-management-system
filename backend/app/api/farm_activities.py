@@ -24,7 +24,6 @@ from app.services.farm_activity_service import (
     FarmActivityService,
 )
 
-
 router = APIRouter(
     prefix="/api/v1/farms/{farm_id}/activities",
     tags=["Farm Activities"],
@@ -56,6 +55,7 @@ def create_activity(
     return service.create(
         farm_id=farm_id,
         data=data,
+        created_by_id=membership.user_id,
     )
 
 
@@ -115,6 +115,7 @@ def update_activity(
     return service.update(
         activity=activity,
         data=data,
+        created_by_id=membership.user_id,
     )
 
 

@@ -145,6 +145,7 @@ def create_inventory_transaction(
         farm_id=farm_id,
         item_id=item_id,
         data=data,
+        created_by_id=membership.user_id,
     )
 
 

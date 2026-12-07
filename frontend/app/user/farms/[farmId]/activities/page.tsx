@@ -43,6 +43,7 @@ type ActivityForm = {
   quantity: string;
   unit: string;
   cost: string;
+  reference: string;
 };
 
 const INITIAL_FORM: ActivityForm = {
@@ -55,6 +56,7 @@ const INITIAL_FORM: ActivityForm = {
   quantity: "",
   unit: "",
   cost: "",
+  reference: "",
 };
 
 function toRequest(form: ActivityForm): CreateFarmActivityRequest {
@@ -68,6 +70,7 @@ function toRequest(form: ActivityForm): CreateFarmActivityRequest {
     quantity: form.quantity === "" ? null : Number(form.quantity),
     unit: form.unit.trim() || null,
     cost: form.cost === "" ? null : Number(form.cost),
+    reference: form.reference.trim() || null,
   };
 }
 
@@ -123,6 +126,7 @@ function getFormFromActivity(activity: FarmActivity): ActivityForm {
     quantity: activity.quantity?.toString() ?? "",
     unit: activity.unit ?? "",
     cost: activity.cost?.toString() ?? "",
+    reference: activity.reference ?? "",
   };
 }
 
@@ -544,6 +548,26 @@ export default function FarmActivitiesPage() {
 
                 <div>
                   <label
+                    htmlFor="activity-reference"
+                    className="mb-2 block text-sm font-medium text-slate-700"
+                  >
+                    Reference (optional)
+                  </label>
+                  <input
+                    id="activity-reference"
+                    type="text"
+                    maxLength={150}
+                    value={form.reference}
+                    onChange={(event) =>
+                      updateForm("reference", event.target.value)
+                    }
+                    placeholder="Receipt or invoice number"
+                    className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                  />
+                </div>
+
+                <div>
+                  <label
                     htmlFor="activity-field"
                     className="mb-2 block text-sm font-medium text-slate-700"
                   >
@@ -778,6 +802,12 @@ export default function FarmActivitiesPage() {
                         {activity.description}
                       </p>
                     )}
+                    {activity.reference && (
+                      <p className="text-sm text-slate-600">
+                        <span className="font-medium">Reference:</span>{" "}
+                        {activity.reference}
+                      </p>
+                    )}
 
                     <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 text-sm">
                       <div>
@@ -852,6 +882,11 @@ export default function FarmActivitiesPage() {
                           {activity.description && (
                             <p className="mt-1 line-clamp-2 text-xs text-slate-500">
                               {activity.description}
+                            </p>
+                          )}
+                          {activity.reference && (
+                            <p className="mt-1 text-xs text-slate-500">
+                              Reference: {activity.reference}
                             </p>
                           )}
                         </td>

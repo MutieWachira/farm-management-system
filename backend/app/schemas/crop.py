@@ -1,9 +1,48 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field as PydanticField
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    field_validator,
+    model_validator,
+)
+from pydantic import (
+    Field as PydanticField,
+)
 
 from app.models.crop import CropStatus
+
+
+def validate_crop_dates(
+    planting_date: date | None,
+    expected_harvest_date: date | None,
+    actual_harvest_date: date | None,
+) -> None:
+    if (
+        planting_date
+        and expected_harvest_date
+        and expected_harvest_date < planting_date
+    ):
+        raise ValueError(
+            "Expected harvest date cannot be before the planting date."
+        )
+
+    if (
+        planting_date
+        and actual_harvest_date
+        and actual_harvest_date < planting_date
+    ):
+        raise ValueError(
+            "Actual harvest date cannot be before the planting date."
+        )
+
+
+def validate_not_past(value: date | None) -> date | None:
+    if value is not None and value < datetime.now(timezone.utc).date():
+        raise ValueError("Crop dates cannot be in the past.")
+
+    return value
 
 
 class CropCreate(BaseModel):
@@ -44,6 +83,27 @@ class CropCreate(BaseModel):
         max_length=5000,
     )
 
+    @field_validator(
+        "planting_date",
+        "expected_harvest_date",
+        "actual_harvest_date",
+    )
+    @classmethod
+    def dates_must_not_be_in_the_past(
+        cls,
+        value: date | None,
+    ) -> date | None:
+        return validate_not_past(value)
+
+    @model_validator(mode="after")
+    def validate_timeline(self) -> "CropCreate":
+        validate_crop_dates(
+            self.planting_date,
+            self.expected_harvest_date,
+            self.actual_harvest_date,
+        )
+        return self
+
 
 class CropUpdate(BaseModel):
     """Data that can be changed on an existing crop."""
@@ -83,6 +143,15 @@ class CropUpdate(BaseModel):
         default=None,
         max_length=5000,
     )
+
+    @model_validator(mode="after")
+    def validate_timeline(self) -> "CropUpdate":
+        validate_crop_dates(
+            self.planting_date,
+            self.expected_harvest_date,
+            self.actual_harvest_date,
+        )
+        return self
 
 
 class CropResponse(BaseModel):

@@ -12,7 +12,6 @@ from pydantic import (
     model_validator,
 )
 
-
 TransactionType = Literal["income", "expense"]
 
 IncomeCategory = Literal[
@@ -210,6 +209,8 @@ class FinancialTransactionRead(BaseModel):
     transaction_date: date
     description: str | None
     reference: str | None
+    source_activity_id: UUID | None
+    source_inventory_transaction_id: UUID | None
     created_at: datetime
     updated_at: datetime
 

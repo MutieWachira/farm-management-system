@@ -19,7 +19,6 @@ from app.schemas.crop import (
 )
 from app.services.crop_services import CropService
 
-
 router = APIRouter(
     prefix="/api/v1/fields/{field_id}/crops",
     tags=["Crops"],
@@ -48,7 +47,7 @@ def create_crop(
     service = CropService(session)
 
     return service.create(
-        field_id=field.id,
+        field=field,
         data=data,
     )
 
@@ -115,6 +114,7 @@ def update_crop(
 
     return service.update(
         crop=crop,
+        field=field,
         data=data,
     )
 

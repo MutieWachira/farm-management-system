@@ -87,6 +87,25 @@ function getDateInputValue(date: string | null): string {
   return date.slice(0, 10);
 }
 
+function getTodayDateInputValue(): string {
+  const today = new Date();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+
+  return `${today.getFullYear()}-${month}-${day}`;
+}
+
+function getDateInputMinimum(
+  existingDate: string | null | undefined,
+): string {
+  const today = getTodayDateInputValue();
+  const originalDate = getDateInputValue(existingDate ?? null);
+
+  return originalDate && originalDate < today
+    ? originalDate
+    : today;
+}
+
 function getStatusClasses(status: CropStatus): string {
   switch (status) {
     case "PLANNED":
@@ -121,6 +140,7 @@ function getStatusLabel(status: CropStatus): string {
 
 function validateForm(
   form: CropFormData,
+  existingCrop: Crop | null,
 ): string | null {
   const name = form.name.trim();
 
@@ -149,6 +169,27 @@ function validateForm(
     Number(form.expected_yield) <= 0
   ) {
     return "Expected yield must be greater than 0.";
+  }
+
+  const today = getTodayDateInputValue();
+  const selectedDates = [
+    [form.planting_date, existingCrop?.planting_date],
+    [form.expected_harvest_date, existingCrop?.expected_harvest_date],
+    [form.actual_harvest_date, existingCrop?.actual_harvest_date],
+  ];
+  if (
+    selectedDates.some(([selectedDate, previousDate]) => {
+      if (typeof selectedDate !== "string" || !selectedDate) {
+        return false;
+      }
+
+      const originalDate = getDateInputValue(
+        typeof previousDate === "string" ? previousDate : null,
+      );
+      return selectedDate < today && selectedDate !== originalDate;
+    })
+  ) {
+    return "Planting and harvest dates cannot be in the past.";
   }
 
   if (
@@ -302,7 +343,7 @@ export default function CropsPage() {
 
   const [crops, setCrops] = useState<Crop[]>([]);
   const [availableFields, setAvailableFields] =
-    useState<Array<Pick<Field, "id" | "name">>>([]);
+    useState<Array<Pick<Field, "id" | "name" | "status">>>([]);
   const [selectedFieldId, setSelectedFieldId] =
     useState<string | null>(null);
 
@@ -466,6 +507,11 @@ export default function CropsPage() {
   }, [activeFieldId, loadCrops]);
 
   function openCreateForm() {
+    if (selectedField?.status === "FALLOW") {
+      setError("Fields in fallow cannot be used for planting.");
+      return;
+    }
+
     setEditingCrop(null);
     setFormData({
       ...EMPTY_FORM,
@@ -524,7 +570,7 @@ export default function CropsPage() {
     }
 
     const validationError =
-      validateForm(formData);
+      validateForm(formData, editingCrop);
 
     if (validationError) {
       setFormError(validationError);
@@ -788,11 +834,17 @@ export default function CropsPage() {
 
             <button
               type="button"
+              disabled={selectedField?.status === "FALLOW"}
               onClick={openCreateForm}
-              className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
+              className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               + Add crop
             </button>
+            {selectedField?.status === "FALLOW" && (
+              <p className="text-sm text-amber-700">
+                This field is fallow and unavailable for planting.
+              </p>
+            )}
           </div>
         </div>
 
@@ -1206,6 +1258,7 @@ export default function CropsPage() {
                     <input
                       id="planting-date"
                       type="date"
+                      min={getDateInputMinimum(editingCrop?.planting_date)}
                       value={
                         formData.planting_date
                       }
@@ -1230,6 +1283,9 @@ export default function CropsPage() {
                     <input
                       id="expected-harvest-date"
                       type="date"
+                      min={getDateInputMinimum(
+                        editingCrop?.expected_harvest_date,
+                      )}
                       value={
                         formData.expected_harvest_date
                       }
@@ -1254,6 +1310,9 @@ export default function CropsPage() {
                     <input
                       id="actual-harvest-date"
                       type="date"
+                      min={getDateInputMinimum(
+                        editingCrop?.actual_harvest_date,
+                      )}
                       value={
                         formData.actual_harvest_date
                       }

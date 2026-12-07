@@ -1,4 +1,5 @@
 from uuid import UUID
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -35,7 +36,7 @@ class FarmActivityRepository:
         return list(self.session.scalars(statement).all()
                     )
     def update(self, activity: FarmActivity, data: FarmActivityUpdate) -> FarmActivity:
-        for field, value in data.model_dump().items():
+        for field, value in data.model_dump(exclude_unset=True).items():
             setattr(activity, field, value)
         self.session.flush()
         return activity

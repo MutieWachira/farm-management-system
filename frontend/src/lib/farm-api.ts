@@ -4,6 +4,7 @@ import { getAccessToken } from "./auth_storage";
 import type {
   CreateFarmRequest,
   Farm,
+  UpdateFarmRequest,
 } from "@/src/types/farm";
 
 function getAuthHeaders(): HeadersInit {
@@ -40,4 +41,21 @@ export function createFarm(
       body: JSON.stringify(data),
     },
   );
+}
+
+export function getFarm(farmId: string): Promise<Farm> {
+  return apiRequest<Farm>(`/api/v1/farms/${farmId}`, {
+    headers: getAuthHeaders(),
+  });
+}
+
+export function updateFarm(
+  farmId: string,
+  data: UpdateFarmRequest,
+): Promise<Farm> {
+  return apiRequest<Farm>(`/api/v1/farms/${farmId}`, {
+    method: "PATCH",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(data),
+  });
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import packageJson from "../package.json";
+import AppHelp from "@/src/components/app-help";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -14,8 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AgriCore",
-  description: "Farm management for agricultural operations.",
+  title: "AgriCore | Farm management, in a better rhythm",
+  description:
+    "Bring your fields, crops, livestock, and farm finances together with AgriCore.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -26,6 +28,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         {children}
+        <AppHelp />
         <footer className="mt-auto border-t border-gray-200 px-4 py-3 text-center text-xs text-gray-500">
           AgriCore v{packageJson.version}
         </footer>

@@ -48,6 +48,10 @@ class InventoryTransaction(
             "unit_cost IS NULL OR unit_cost >= 0",
             name="ck_inventory_transactions_unit_cost_nonnegative",
         ),
+        CheckConstraint(
+            "amount IS NULL OR amount >= 0",
+            name="ck_inventory_transactions_amount_nonnegative",
+        ),
     )
 
     farm_id: Mapped[UUID] = mapped_column(
@@ -71,6 +75,11 @@ class InventoryTransaction(
     quantity: Mapped[Decimal] = mapped_column(
         Numeric(14, 3),
         nullable=False,
+    )
+
+    amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(14, 2),
+        nullable=True,
     )
 
     unit_cost: Mapped[Decimal | None] = mapped_column(

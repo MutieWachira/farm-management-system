@@ -32,7 +32,7 @@ type ItemForm = {
 type MovementForm = {
   movement_type: InventoryMovementType;
   quantity: string;
-  unit_cost: string;
+  amount: string;
   transaction_date: string;
   reference: string;
   notes: string;
@@ -60,7 +60,7 @@ function createInitialMovementForm(): MovementForm {
   return {
     movement_type: "RECEIVED",
     quantity: "",
-    unit_cost: "",
+    amount: "",
     transaction_date: getToday(),
     reference: "",
     notes: "",
@@ -93,6 +93,49 @@ const MOVEMENT_OPTIONS: {
     description: "Decrease stock to correct a verified discrepancy.",
   },
 ];
+
+const INVENTORY_CATEGORIES = [
+  {
+    value: "Seeds",
+    units: ["kg", "g", "bags", "packets"],
+  },
+  {
+    value: "Fertilizers",
+    units: ["kg", "bags", "litres"],
+  },
+  {
+    value: "Pesticides",
+    units: ["litres", "ml", "kg", "g"],
+  },
+  {
+    value: "Animal feed",
+    units: ["kg", "bags", "tonnes"],
+  },
+  {
+    value: "Veterinary supplies",
+    units: ["pieces", "bottles", "packs"],
+  },
+  {
+    value: "Tools and equipment",
+    units: ["pieces", "sets"],
+  },
+  {
+    value: "Fuel",
+    units: ["litres"],
+  },
+  {
+    value: "Irrigation supplies",
+    units: ["pieces", "metres", "rolls"],
+  },
+  {
+    value: "Packaging",
+    units: ["pieces", "bags", "rolls", "boxes"],
+  },
+  {
+    value: "Other",
+    units: ["pieces", "kg", "litres", "bags", "boxes"],
+  },
+] as const;
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error
@@ -312,10 +355,10 @@ export default function InventoryPage() {
     }
 
     const quantity = Number(movementForm.quantity);
-    const unitCost =
-      movementForm.unit_cost.trim() === ""
+    const amount =
+      movementForm.amount.trim() === ""
         ? undefined
-        : Number(movementForm.unit_cost);
+        : Number(movementForm.amount);
 
     if (!Number.isFinite(quantity) || quantity <= 0) {
       setError("Quantity must be greater than zero.");
@@ -323,10 +366,10 @@ export default function InventoryPage() {
     }
 
     if (
-      unitCost !== undefined &&
-      (!Number.isFinite(unitCost) || unitCost < 0)
+      amount !== undefined &&
+      (!Number.isFinite(amount) || amount < 0)
     ) {
-      setError("Unit cost must be zero or greater.");
+      setError("Amount must be zero or greater.");
       return;
     }
 
@@ -338,7 +381,8 @@ export default function InventoryPage() {
     const payload: CreateInventoryTransactionRequest = {
       movement_type: movementForm.movement_type,
       quantity,
-      unit_cost: unitCost,
+      amount:
+        movementForm.movement_type === "RECEIVED" ? amount : undefined,
       transaction_date: movementForm.transaction_date,
       reference: movementForm.reference.trim() || null,
       notes: movementForm.notes.trim() || null,
@@ -441,6 +485,10 @@ export default function InventoryPage() {
   const categories = Array.from(
     new Set(items.map((item) => item.category).filter(Boolean)),
   ).sort((a, b) => a.localeCompare(b));
+  const itemUnitOptions =
+    INVENTORY_CATEGORIES.find(
+      (category) => category.value === itemForm.category,
+    )?.units ?? [];
 
   const movementDescription =
     MOVEMENT_OPTIONS.find(
@@ -572,15 +620,31 @@ export default function InventoryPage() {
                   <label htmlFor="item-category" className="mb-2 block text-sm font-medium text-slate-700">
                     Category *
                   </label>
-                  <input
+                  <select
                     id="item-category"
                     required
-                    maxLength={100}
                     value={itemForm.category}
-                    onChange={(event) => updateItemForm("category", event.target.value)}
-                    placeholder="e.g. Seeds, fertilizer, tools"
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
-                  />
+                    onChange={(event) => {
+                      const category = INVENTORY_CATEGORIES.find(
+                        (option) => option.value === event.target.value,
+                      );
+                      setItemForm((current) => ({
+                        ...current,
+                        category: event.target.value,
+                        unit: category?.units[0] ?? "",
+                      }));
+                    }}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                  >
+                    <option value="" disabled>
+                      Select a category
+                    </option>
+                    {INVENTORY_CATEGORIES.map((category) => (
+                      <option key={category.value} value={category.value}>
+                        {category.value}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
@@ -601,15 +665,25 @@ export default function InventoryPage() {
                   <label htmlFor="item-unit" className="mb-2 block text-sm font-medium text-slate-700">
                     Unit *
                   </label>
-                  <input
+                  <select
                     id="item-unit"
                     required
-                    maxLength={30}
+                    disabled={!itemForm.category}
                     value={itemForm.unit}
                     onChange={(event) => updateItemForm("unit", event.target.value)}
-                    placeholder="e.g. kg, litres, bags, pieces"
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
-                  />
+                    className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100"
+                  >
+                    <option value="" disabled>
+                      {itemForm.category
+                        ? "Select a unit"
+                        : "Choose a category first"}
+                    </option>
+                    {itemUnitOptions.map((unit) => (
+                      <option key={unit} value={unit}>
+                        {unit}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
@@ -735,22 +809,25 @@ export default function InventoryPage() {
                   />
                 </div>
 
-                <div>
-                  <label htmlFor="movement-cost" className="mb-2 block text-sm font-medium text-slate-700">
-                    Unit cost (KES)
-                  </label>
-                  <input
-                    id="movement-cost"
-                    type="number"
-                    min="0"
-                    max="9999999999.99"
-                    step="0.01"
-                    value={movementForm.unit_cost}
-                    onChange={(event) => updateMovementForm("unit_cost", event.target.value)}
-                    placeholder="Optional cost per unit"
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
-                  />
-                </div>
+                {movementForm.movement_type === "RECEIVED" && (
+                  <div>
+                    <label htmlFor="movement-amount" className="mb-2 block text-sm font-medium text-slate-700">
+                      Total amount (KES)
+                    </label>
+                    <input
+                      id="movement-amount"
+                      type="number"
+                      required
+                      min="0"
+                      max="999999999999.99"
+                      step="0.01"
+                      value={movementForm.amount}
+                      onChange={(event) => updateMovementForm("amount", event.target.value)}
+                      placeholder="Total receipt cost"
+                      className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label htmlFor="movement-date" className="mb-2 block text-sm font-medium text-slate-700">
@@ -797,7 +874,8 @@ export default function InventoryPage() {
 
               <div className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
                 Stock movements are recorded in the transaction ledger.
-                The backend validates the resulting stock balance.
+                Received stock with a positive amount is also recorded as a
+                farm expense.
               </div>
 
               <button
@@ -1023,7 +1101,7 @@ export default function InventoryPage() {
                       <th className="px-3 py-3 font-semibold">Date</th>
                       <th className="px-3 py-3 font-semibold">Movement</th>
                       <th className="px-3 py-3 font-semibold">Quantity</th>
-                      <th className="px-3 py-3 font-semibold">Unit cost</th>
+                      <th className="px-3 py-3 font-semibold">Amount (KES)</th>
                       <th className="px-3 py-3 font-semibold">Reference / notes</th>
                     </tr>
                   </thead>
@@ -1043,7 +1121,13 @@ export default function InventoryPage() {
                           {formatQuantity(transaction.quantity)} {historyItem.unit}
                         </td>
                         <td className="px-3 py-4 text-slate-600">
-                          {formatMoney(transaction.unit_cost)}
+                          {formatMoney(
+                            transaction.amount ??
+                              (transaction.unit_cost === null
+                                ? null
+                                : Number(transaction.quantity) *
+                                  Number(transaction.unit_cost)),
+                          )}
                         </td>
                         <td className="px-3 py-4 text-slate-600">
                           <p>{transaction.reference || "—"}</p>

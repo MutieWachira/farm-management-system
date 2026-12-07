@@ -26,6 +26,7 @@ export function saveTokens(
     REFRESH_TOKEN_KEY,
     refreshToken,
   );
+  window.dispatchEvent(new Event("auth-change"));
 }
 
 export function clearTokens(): void {
@@ -36,4 +37,5 @@ export function clearTokens(): void {
   sessionStorage.removeItem(
     REFRESH_TOKEN_KEY,
   );
+  window.dispatchEvent(new Event("auth-change"));
 }

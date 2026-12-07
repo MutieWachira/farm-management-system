@@ -25,7 +25,8 @@ type IconName =
   | "leaf"
   | "location"
   | "logout"
-  | "plus";
+  | "plus"
+  | "settings";
 
 function Icon({
   name,
@@ -101,6 +102,13 @@ function Icon({
       return (
         <svg {...sharedProps}>
           <path d="M12 5v14M5 12h14" />
+        </svg>
+      );
+    case "settings":
+      return (
+        <svg {...sharedProps}>
+          <path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" />
+          <path d="m19.4 15 .1.1a1.8 1.8 0 1 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3 .8v.2a1.8 1.8 0 1 1-3.6 0v-.2a1.8 1.8 0 0 0-3-.8l-.1.1a1.8 1.8 0 1 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-.8-3H4a1.8 1.8 0 1 1 0-3.6h.2a1.8 1.8 0 0 0 .8-3l-.1-.1a1.8 1.8 0 1 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3-.8V2a1.8 1.8 0 1 1 3.6 0v.2a1.8 1.8 0 0 0 3 .8l.1-.1a1.8 1.8 0 1 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 .8 3h.2a1.8 1.8 0 1 1 0 3.6H20a1.8 1.8 0 0 0-.6 2.9Z" />
         </svg>
       );
   }
@@ -363,6 +371,13 @@ export default function DashboardPage() {
                 {farms.length}
               </span>
             </Link>
+            <Link
+              href="/user/settings"
+              className="mt-1 flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-emerald-50/75 transition hover:bg-white/8 hover:text-white"
+            >
+              <Icon name="settings" className="h-[19px] w-[19px]" />
+              Profile &amp; settings
+            </Link>
 
             <div className="mt-10 rounded-2xl border border-white/10 bg-white/[0.06] p-4">
               <span className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-400/15 text-emerald-200">
@@ -421,6 +436,13 @@ export default function DashboardPage() {
               </div>
 
               <div className="flex items-center gap-3">
+                <Link
+                  href="/user/settings"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 sm:px-4"
+                >
+                  <Icon name="settings" className="h-[18px] w-[18px]" />
+                  <span>Profile</span>
+                </Link>
                 <button
                   type="button"
                   onClick={handleLogout}

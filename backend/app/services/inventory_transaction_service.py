@@ -1,11 +1,12 @@
 
 from datetime import date
+from decimal import Decimal, ROUND_HALF_UP
 from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.models.inventory_item import InventoryItem
+from app.models.financial_transaction import FinancialTransaction
 from app.models.inventory_transaction import (
     InventoryMovementType,
     InventoryTransaction,
@@ -17,6 +18,22 @@ from app.repositories.inventory_transaction_repository import (
     InventoryTransactionRepository,
 )
 from app.schemas.inventory_transaction import InventoryTransactionCreate
+
+INVENTORY_EXPENSE_CATEGORIES = {
+    "seeds": "seeds",
+    "fertilizer": "fertilizer",
+    "fertilizers": "fertilizer",
+    "pesticides": "pesticides",
+    "animal feed": "animal_feed",
+    "veterinary supplies": "veterinary",
+    "veterinary": "veterinary",
+    "tools and equipment": "equipment",
+    "equipment": "equipment",
+    "fuel": "transport",
+    "transport": "transport",
+    "irrigation supplies": "irrigation",
+    "irrigation": "irrigation",
+}
 
 
 class InventoryTransactionService:
@@ -32,6 +49,7 @@ class InventoryTransactionService:
         farm_id: UUID,
         item_id: UUID,
         data: InventoryTransactionCreate,
+        created_by_id: UUID,
     ) -> InventoryTransaction:
         """Record a movement and update stock atomically."""
 
@@ -92,6 +110,41 @@ class InventoryTransactionService:
                 item_id=item_id,
                 data=data,
             )
+
+            if transaction.amount is None and transaction.unit_cost is not None:
+                transaction.amount = (
+                    transaction.quantity * transaction.unit_cost
+                ).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP,
+                )
+
+            if (
+                movement_type == InventoryMovementType.RECEIVED
+                and transaction.amount is not None
+                and transaction.amount > 0
+            ):
+                category = INVENTORY_EXPENSE_CATEGORIES.get(
+                    item.category.strip().casefold(),
+                    "other_expense",
+                )
+                self.session.add(
+                    FinancialTransaction(
+                        farm_id=farm_id,
+                        created_by_id=created_by_id,
+                        transaction_type="expense",
+                        category=category,
+                        amount=transaction.amount,
+                        currency_code="KES",
+                        transaction_date=transaction.transaction_date,
+                        description=(
+                            f"Inventory receipt: {item.name} "
+                            f"({transaction.quantity} {item.unit})"
+                        ),
+                        reference=transaction.reference,
+                        source_inventory_transaction_id=transaction.id,
+                    )
+                )
 
             self.session.commit()
 

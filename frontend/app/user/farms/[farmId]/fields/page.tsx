@@ -16,6 +16,7 @@ import {
   acresToHectares,
   formatAcres,
   hectaresToAcres,
+  maxAcresToTwoDecimals,
 } from "@/src/lib/area";
 
 import type {
@@ -55,6 +56,8 @@ import type { Farm } from "@/src/types/farm";
  */
 
 type FormMode = "create" | "edit" | null;
+
+const AREA_COMPARISON_TOLERANCE_HECTARES = 1e-9;
 
 type FieldFormState = {
   name: string;
@@ -313,7 +316,8 @@ export default function FieldsPage() {
       farm?.area_hectares !== undefined &&
       existingAreaExcludingSelected +
         acresToHectares(area) >
-        farm.area_hectares
+        farm.area_hectares +
+          AREA_COMPARISON_TOLERANCE_HECTARES
     ) {
       setFormError(
         `Total field area cannot exceed the farm area of ${formatAcres(
@@ -870,18 +874,15 @@ export default function FieldsPage() {
                     max={
                       farm?.area_hectares !== null &&
                       farm?.area_hectares !== undefined
-                        ? Math.max(
-                            0,
-                            hectaresToAcres(
-                              farm.area_hectares -
-                                statistics.totalArea +
-                                (selectedField
-                                  ? Number(
-                                      selectedField.area_hectares ||
-                                        0,
-                                    )
-                                  : 0),
-                            ),
+                        ? maxAcresToTwoDecimals(
+                            farm.area_hectares -
+                              statistics.totalArea +
+                              (selectedField
+                                ? Number(
+                                    selectedField.area_hectares ||
+                                      0,
+                                  )
+                                : 0),
                           )
                         : undefined
                     }

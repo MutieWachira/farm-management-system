@@ -1043,6 +1043,35 @@ def test_total_field_area_cannot_exceed_farm_area():
     assert boundary_field["area_hectares"] == 4.0
 
 
+def test_field_area_can_use_remaining_acres_at_exact_limit():
+    hectares_per_acre = 0.40468564224
+    _, owner_token = create_user(prefix="field_area_exact_limit")
+    farm = create_farm(
+        access_token=owner_token,
+        name="Exact Field Area Limit Farm",
+        area_hectares=10 * hectares_per_acre,
+    )
+    farm_id = get_farm_id(farm)
+
+    create_field(
+        access_token=owner_token,
+        farm_id=farm_id,
+        name="Eight Acre Field",
+        area_hectares=8 * hectares_per_acre,
+    )
+
+    response = client.post(
+        f"/api/v1/farms/{farm_id}/fields",
+        headers=auth_headers(owner_token),
+        json={
+            "name": "Two Acre Field",
+            "area_hectares": 2 * hectares_per_acre,
+        },
+    )
+
+    assert response.status_code == 201, response.text
+
+
 def test_field_update_cannot_exceed_farm_area():
     _, owner_token = create_user(prefix="field_update_area_limit")
     farm = create_farm(

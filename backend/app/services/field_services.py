@@ -1,3 +1,4 @@
+from math import isclose
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -9,6 +10,8 @@ from app.models.farm import Farm
 from app.models.field import Field
 from app.repositories.field_repository import FieldRepository
 from app.schemas.field import FieldCreate, FieldUpdate
+
+AREA_COMPARISON_TOLERANCE_HECTARES = 1e-9
 
 
 class FieldService:
@@ -107,7 +110,16 @@ class FieldService:
             exclude_field_id=exclude_field_id,
         )
 
-        if total_area + area_hectares > farm.area_hectares:
+        requested_total = total_area + area_hectares
+        if (
+            requested_total > farm.area_hectares
+            and not isclose(
+                requested_total,
+                farm.area_hectares,
+                rel_tol=0,
+                abs_tol=AREA_COMPARISON_TOLERANCE_HECTARES,
+            )
+        ):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=(

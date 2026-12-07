@@ -23,6 +23,7 @@ export interface FarmActivity {
   quantity: number | null;
   unit: string | null;
   cost: number | null;
+  reference: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -37,6 +38,7 @@ export interface CreateFarmActivityRequest {
   quantity?: number | null;
   unit?: string | null;
   cost?: number | null;
+  reference?: string | null;
 }
 
 export interface UpdateFarmActivityRequest {
@@ -49,4 +51,5 @@ export interface UpdateFarmActivityRequest {
   quantity?: number | null;
   unit?: string | null;
   cost?: number | null;
+  reference?: string | null;
 }
